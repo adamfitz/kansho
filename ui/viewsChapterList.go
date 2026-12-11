@@ -559,7 +559,7 @@ func (v *ChapterListView) onMangaSelected(id int) {
 	v.loadChapterStats(manga)
 
 	v.refreshAfterTaskChange()
-	v.refreshButton.Enable()
+	v.updateRefreshButton(manga)
 	v.stopLoading()
 
 	v.updateStatusBar()
@@ -761,13 +761,21 @@ func (v *ChapterListView) finishRefresh(gen int, cfURL string) {
 		return
 	}
 	v.refreshing = false
-	v.refreshButton.Enable()
+	v.updateRefreshButton(v.state.GetSelectedManga())
 	v.stopLoading()
 	if cfURL != "" {
 		ShowcfDialog(v.state.Window, cfURL, func() {
 			v.onRefreshClicked()
 		})
 	}
+}
+
+func (v *ChapterListView) updateRefreshButton(manga *config.Bookmarks) {
+	if manga == nil || models.IsLocalSite(manga.Site) {
+		v.refreshButton.Disable()
+		return
+	}
+	v.refreshButton.Enable()
 }
 
 func (v *ChapterListView) cacheRemoteChapters(key string, remote map[string]string) {
