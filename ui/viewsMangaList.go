@@ -16,6 +16,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"kansho/mangadex"
+	"kansho/sites"
 )
 
 // enterButton is a button that also activates when the Enter key is pressed
@@ -57,17 +58,17 @@ type MangaListView struct {
 
 	statusSelect *widget.Select
 	typeRadio    *widget.RadioGroup
+	siteSelect   *widget.Select
 	// filterIndices maps each visible list row to its index in
 	// state.MangaData.Manga, so the list can show a filtered subset while the
 	// selection buttons keep working on the full bookmark slice.
 	filterIndices []int
 
-	searchEntry       *widget.Entry
-	searchButton      *widget.Button
-	clearSearchButton *widget.Button
-	searchResults     []int
-	currentSearchIdx  int
-	lastSearchTerm    string
+	searchEntry      *widget.Entry
+	searchButton     *widget.Button
+	searchResults    []int
+	currentSearchIdx int
+	lastSearchTerm   string
 
 	selectedIndex int
 	state         *KanshoAppState
@@ -119,15 +120,22 @@ func NewMangaListView(state *KanshoAppState) *MangaListView {
 		view.performSearch()
 	})
 
-	view.clearSearchButton = widget.NewButton("Clear Search", func() {
-		view.clearSearch()
-	})
-
 	view.addMangaButton = widget.NewButton("Add Manga", func() {
 		if view.onToggleEdit != nil {
 			view.onToggleEdit()
 		}
 	})
+
+	siteOptions := []string{filterAll}
+	for _, site := range sites.LoadSitesConfig().Sites {
+		siteOptions = append(siteOptions, site.Name)
+	}
+	siteOptions = append(siteOptions, "local")
+	sort.Strings(siteOptions[1:])
+	view.siteSelect = widget.NewSelect(siteOptions, func(string) {
+		view.applyFilter()
+	})
+	view.siteSelect.SetSelected(filterAll)
 
 	view.statusSelect = widget.NewSelect(statusFilterOptions, func(string) {
 		view.applyFilter()
@@ -201,7 +209,7 @@ func NewMangaListView(state *KanshoAppState) *MangaListView {
 				nil,
 				nil,
 				NewBoldLabel("Manga List"),
-				view.addMangaButton,
+				view.siteSelect,
 				view.searchEntry,
 			),
 			NewSeparator(),
@@ -210,8 +218,8 @@ func NewMangaListView(state *KanshoAppState) *MangaListView {
 			NewSeparator(),
 			container.NewCenter(
 				container.NewHBox(
+					view.addMangaButton,
 					view.searchButton,
-					view.clearSearchButton,
 					view.deleteButton,
 					view.editButton,
 					view.dirButton,
@@ -290,10 +298,10 @@ func (v *MangaListView) refresh() {
 	v.applyFilter()
 }
 
-// applyFilter rebuilds the visible row mapping from the current status and type
-// filters, then refreshes the list and the displayed count. The status filter is
-// resolved from the local MangaDex records, so it only queries the database when
-// a specific status is selected.
+// applyFilter rebuilds the visible row mapping from the current status, type,
+// and site filters, then refreshes the list and the displayed count. The status
+// filter is resolved from the local MangaDex records, so it only queries the
+// database when a specific status is selected.
 func (v *MangaListView) applyFilter() {
 	// The filter widgets fire their change callback while they are being
 	// configured in the constructor, before the list exists.
@@ -303,6 +311,10 @@ func (v *MangaListView) applyFilter() {
 
 	status := v.statusSelect.Selected
 	kind := v.typeRadio.Selected
+	site := ""
+	if v.siteSelect != nil {
+		site = v.siteSelect.Selected
+	}
 
 	var statuses []string
 	if status != "" && status != filterAll {
@@ -314,6 +326,9 @@ func (v *MangaListView) applyFilter() {
 	v.filterIndices = make([]int, 0, len(v.state.MangaData.Manga))
 	for i, manga := range v.state.MangaData.Manga {
 		if !matchesTypeFilter(manga.Type, kind) {
+			continue
+		}
+		if site != "" && site != filterAll && !strings.EqualFold(manga.Site, site) {
 			continue
 		}
 		if status != "" && status != filterAll {
@@ -512,20 +527,6 @@ func (v *MangaListView) onSiteButtonClicked() {
 	if err != nil {
 		dialog.ShowError(fmt.Errorf("failed to open URL: %v", err), v.state.Window)
 	}
-}
-
-func (v *MangaListView) clearSearch() {
-	v.searchEntry.SetText("")
-	v.searchResults = []int{}
-	v.currentSearchIdx = -1
-	v.lastSearchTerm = ""
-
-	v.List.UnselectAll()
-	v.selectedIndex = -1
-	v.deleteButton.Disable()
-	v.editButton.Disable()
-	v.dirButton.Disable()
-	v.siteButton.Disable()
 }
 
 // onInfoButtonClicked opens the MangaDex title information for the manga at the
