@@ -149,15 +149,15 @@ func NewMangaListView(state *KanshoAppState) *MangaListView {
 			return len(view.filterIndices)
 		},
 		func() fyne.CanvasObject {
-			// Each row is a border layout: the title label fills the row and a
-			// plain (i) info icon sits on the right-hand side, mirroring the
-			// per-chapter action icons.
+			// Each row is a border layout: a plain (i) info icon sits on the
+			// left, the title label fills the row, and a gutter reserves space
+			// for the scrollbar on the right.
 			label := widget.NewLabel("template")
 			label.Truncation = fyne.TextTruncateEllipsis
 			infoButton := newIconButton(mangaInfoIconResource)
 			gutter := canvas.NewRectangle(color.Transparent)
 			gutter.SetMinSize(fyne.NewSize(theme.ScrollBarSize(), 1))
-			return container.NewBorder(nil, nil, nil, container.NewHBox(infoButton, gutter), label)
+			return container.NewBorder(nil, nil, infoButton, gutter, label)
 		},
 		func(id widget.ListItemID, item fyne.CanvasObject) {
 			if int(id) < 0 || int(id) >= len(view.filterIndices) {
@@ -166,8 +166,7 @@ func NewMangaListView(state *KanshoAppState) *MangaListView {
 			mangaIndex := view.filterIndices[id]
 			row := item.(*fyne.Container)
 			label := row.Objects[0].(*widget.Label)
-			controls := row.Objects[1].(*fyne.Container)
-			infoButton := controls.Objects[0].(*iconButton)
+			infoButton := row.Objects[1].(*iconButton)
 			label.SetText(view.state.MangaData.Manga[mangaIndex].Title)
 			infoButton.OnTapped = func() {
 				view.onInfoButtonClicked(mangaIndex)
