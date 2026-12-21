@@ -39,15 +39,62 @@ func (r *RavenscansSite) NeedsCFBypass() bool {
 func (r *RavenscansSite) GetChapterExtractionMethod() *downloader.ChapterExtractionMethod {
 	return &downloader.ChapterExtractionMethod{
 		Type:         "javascript",
-		WaitSelector: "div.eplister ul li",
+		WaitSelector: "div.eplister ul li, #chapterlist li, li[data-num], .eplister, a[href*='/chapter-']",
 		JavaScript: `
-			[...document.querySelectorAll('div.eplister ul li')]
-			.map(li => ({
-				url: li.querySelector('a').href,
-				text: li.getAttribute('data-num'),
-				title: li.querySelector('div.eph-num span.chapternum')?.textContent || ''
-			}))
-			.filter(item => item.url && item.text)
+			(() => {
+				const out = [];
+				const seen = new Set();
+				const push = (url, text, title) => {
+					if (!url) return;
+					let u = url;
+					try { u = new URL(url, location.href).href; } catch(e) { return; }
+					if (seen.has(u)) return;
+					if (!/chapter/i.test(u)) return;
+					seen.add(u);
+					out.push({url:u, text:String(text||'').trim(), title:String(title||'').trim()});
+				};
+
+				const sels = [
+					'div.eplister ul li',
+					'#chapterlist li[data-num]',
+					'#chapterlist li',
+					'ul.chapter-list li',
+					'.eplister li[data-num]',
+					'li[data-num]'
+				];
+				for (const sel of sels) {
+					const items = [...document.querySelectorAll(sel)];
+					for (const li of items) {
+						const a = li.querySelector('a[href]') || (li.matches && li.matches('a[href]') ? li : null);
+						if (!a) continue;
+						const url = a.getAttribute('href') || a.href;
+						let num = li.getAttribute('data-num') || a.getAttribute('data-num') || li.dataset?.num || '';
+						if (!num) {
+							const m = (url||'').match(/chapter[-_/]?([0-9]+(?:[._-][0-9]+)?)/i);
+							num = m ? m[1].replace(/[_-]/g,'.') : '';
+						}
+						const title =
+							li.querySelector('.chapternum')?.textContent ||
+							li.querySelector('.eph-num span')?.textContent ||
+							a.textContent || '';
+						push(url, num, title);
+					}
+					if (out.length) break;
+				}
+
+				if (!out.length) {
+					for (const a of document.querySelectorAll("a[href*='chapter-'], a[href*='/chapter/'], a[href*='chapter']")) {
+						const url = a.getAttribute('href') || a.href;
+						let num = a.getAttribute('data-num') || '';
+						if (!num) {
+							const m = (url||'').match(/chapter[-_/]?([0-9]+(?:[._-][0-9]+)?)/i);
+							num = m ? m[1].replace(/[_-]/g,'.') : '';
+						}
+						push(url, num, (a.textContent||'').trim());
+					}
+				}
+				return out;
+			})()
 		`,
 	}
 }

@@ -93,12 +93,13 @@ func (c *APIClient) FetchJSON(ctx context.Context, url string, result interface{
 		isCF, cfInfo, _ := cf.DetectFromColly(r)
 		if isCF {
 			log.Printf("[APIClient] ⚠️ Cloudflare challenge detected")
-			if c.needsCF {
-				cf.MarkCookieAsFailed(c.domain)
-				cf.DeleteDomain(c.domain)
-			}
-
 			challengeURL := cf.GetChallengeURL(cfInfo, url)
+			if c.needsCF {
+				if _, err := cf.LoadFromFile(c.domain); err == nil {
+					cf.MarkCookieAsFailed(c.domain)
+					cf.DeleteDomain(c.domain)
+				}
+			}
 			cf.OpenInBrowser(challengeURL)
 
 			fetchErr = &cf.CfChallengeError{
@@ -117,7 +118,17 @@ func (c *APIClient) FetchJSON(ctx context.Context, url string, result interface{
 		if isCF {
 			log.Printf("[APIClient] CF challenge detected on error")
 			challengeURL := cf.GetChallengeURL(cfInfo, url)
-			cf.OpenInBrowser(challengeURL)
+			hadBypass := false
+			if c.needsCF {
+				if _, err := cf.LoadFromFile(c.domain); err == nil {
+					hadBypass = true
+					cf.MarkCookieAsFailed(c.domain)
+					cf.DeleteDomain(c.domain)
+				}
+			}
+			if !hadBypass {
+				cf.OpenInBrowser(challengeURL)
+			}
 
 			fetchErr = &cf.CfChallengeError{
 				URL:        challengeURL,
@@ -186,12 +197,13 @@ func (c *APIClient) FetchRaw(ctx context.Context, url string) ([]byte, error) {
 		isCF, cfInfo, _ := cf.DetectFromColly(r)
 		if isCF {
 			log.Printf("[APIClient] ⚠️ Cloudflare challenge detected")
-			if c.needsCF {
-				cf.MarkCookieAsFailed(c.domain)
-				cf.DeleteDomain(c.domain)
-			}
-
 			challengeURL := cf.GetChallengeURL(cfInfo, url)
+			if c.needsCF {
+				if _, err := cf.LoadFromFile(c.domain); err == nil {
+					cf.MarkCookieAsFailed(c.domain)
+					cf.DeleteDomain(c.domain)
+				}
+			}
 			cf.OpenInBrowser(challengeURL)
 
 			fetchErr = &cf.CfChallengeError{
@@ -210,7 +222,17 @@ func (c *APIClient) FetchRaw(ctx context.Context, url string) ([]byte, error) {
 		if isCF {
 			log.Printf("[APIClient] CF challenge detected on error")
 			challengeURL := cf.GetChallengeURL(cfInfo, url)
-			cf.OpenInBrowser(challengeURL)
+			hadBypass := false
+			if c.needsCF {
+				if _, err := cf.LoadFromFile(c.domain); err == nil {
+					hadBypass = true
+					cf.MarkCookieAsFailed(c.domain)
+					cf.DeleteDomain(c.domain)
+				}
+			}
+			if !hadBypass {
+				cf.OpenInBrowser(challengeURL)
+			}
 
 			fetchErr = &cf.CfChallengeError{
 				URL:        challengeURL,

@@ -319,7 +319,7 @@ func (m *Manager) downloadChapter(ctx context.Context, chapterURL, cbzName strin
 		browserCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
 		defer cancel()
 
-		session, err := NewBrowserSession(browserCtx, DomainFromURL(chapterURL, site.GetDomain()), true)
+		session, err := NewBrowserSession(browserCtx, ResolveBypassDomain(chapterURL, site.GetDomain()), true)
 		if err != nil {
 			log.Printf("[Downloader:%s] Failed to create browser session, falling back to HTTP: %v", cbzName, err)
 		} else {
@@ -368,7 +368,7 @@ func (m *Manager) downloadChapter(ctx context.Context, chapterURL, cbzName strin
 		browserCtx, cancel := context.WithTimeout(ctx, 120*time.Second)
 		defer cancel()
 
-		session, err := NewBrowserSession(browserCtx, DomainFromURL(chapterURL, site.GetDomain()), false)
+		session, err := NewBrowserSession(browserCtx, ResolveBypassDomain(chapterURL, site.GetDomain()), false)
 		if err != nil {
 			log.Printf("[Downloader:%s] Failed to create browser session, falling back to HTTP: %v", cbzName, err)
 		} else {

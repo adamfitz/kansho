@@ -25,6 +25,7 @@ func NewRequestExecutor(targetURL string, needsCF bool, dbg *Debugger) (*Request
 	}
 
 	domain := parsedURL.Hostname()
+	// preserve for non-CF sites; callers with site hint can use NewRequestExecutorForDomain
 
 	httpClient, err := NewHTTPClient(domain, needsCF)
 	if err != nil {
