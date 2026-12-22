@@ -208,14 +208,15 @@ func (c *HTTPClient) fetchHTMLAttempt(ctx context.Context, targetURL string) (st
 	if isCF {
 		log.Printf("[HTTPClient] ⚠️ Cloudflare challenge detected!")
 
-		// Mark stored data as failed if we had any
+		challengeURL := cf.GetChallengeURL(cfInfo, targetURL)
+
+		// Mark stored data as failed if we had any, then open browser so user can
+		// solve/import fresh CF data.
 		if c.bypassData != nil {
 			cf.MarkCookieAsFailed(c.domain)
 			cf.DeleteDomain(c.domain)
+			c.bypassData = nil
 		}
-
-		// Open browser for manual solve
-		challengeURL := cf.GetChallengeURL(cfInfo, targetURL)
 		if err := cf.OpenInBrowser(challengeURL); err != nil {
 			return "", fmt.Errorf("CF detected but failed to open browser: %w", err)
 		}

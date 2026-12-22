@@ -20,8 +20,8 @@ sites:
       shortname: false
       title: true
       location: true
-  - name: ravenscans
-    display_name: ravenscans
+  - name: vortexscans
+    display_name: vortexscans
     required_fields:
       url: true
       shortname: false

@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"strings"
 	"sync"
@@ -16,7 +17,10 @@ import (
 
 	"kansho/cf"
 
+	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/cdproto/network"
+	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 )
 
@@ -264,6 +268,68 @@ func (bs *BrowserSession) NavigateScrollPaginateAndEvaluate(url string, opts Nav
 
 	injected := bs.injectCookies(&tasks)
 
+	tasks = append(tasks, network.Enable())
+	// Block known popunder/redirect domains (best-effort).
+	tasks = append(tasks, chromedp.ActionFunc(func(ctx context.Context) error {
+		return network.SetBlockedURLs([]string{
+			"*trafficroutehub.com*",
+			"*://trafficroutehub.com/*",
+			"*ct38l3k.php*",
+			"*ct38l3k*",
+			"*onclicka.com/*",
+			"*://onclicka.com/*",
+			"*popunder*",
+			"*://*/ct38l3k.php*",
+			"*doubleclick.net/*",
+		}).Do(ctx)
+	}))
+	// Allow only expected-domain top-level navigations (plus CF challenge pages).
+	tasks = append(tasks, chromedp.ActionFunc(func(ctx context.Context) error {
+		chromedp.ListenTarget(ctx, func(ev interface{}) {
+			e, ok := ev.(*fetch.EventRequestPaused)
+			if !ok {
+				return
+			}
+			reqURL := e.Request.URL
+			blocked := false
+			if e.ResourceType == network.ResourceTypeDocument {
+				if p, err := neturl.Parse(reqURL); err == nil {
+					h := strings.ToLower(p.Hostname())
+					exp := strings.ToLower(strings.TrimPrefix(bs.domain, "www."))
+					hb := strings.ToLower(strings.TrimPrefix(h, "www."))
+					allowed := exp == "" || hb == exp || strings.HasSuffix(hb, "."+exp) || strings.Contains(hb, "challenges.cloudflare.com") || h == "" || strings.EqualFold(p.Scheme, "about") || strings.EqualFold(p.Scheme, "data") || strings.EqualFold(p.Scheme, "blob")
+					if !allowed {
+						blocked = true
+						log.Printf("[Browser:%s] Blocked unexpected %s navigation to %s", bs.domain, e.ResourceType, reqURL)
+					}
+				}
+			}
+			go func() {
+				execCtx := cdp.WithExecutor(context.Background(), chromedp.FromContext(ctx).Target)
+				if blocked {
+					_ = fetch.FailRequest(e.RequestID, network.ErrorReasonBlockedByClient).Do(execCtx)
+					return
+				}
+				_ = fetch.ContinueRequest(e.RequestID).Do(execCtx)
+			}()
+		})
+		return fetch.Enable().WithPatterns([]*fetch.RequestPattern{
+			{URLPattern: "*", ResourceType: network.ResourceTypeDocument, RequestStage: fetch.RequestStageRequest},
+		}).Do(ctx)
+	}))
+	tasks = append(tasks, chromedp.ActionFunc(func(ctx context.Context) error {
+		_, err := page.AddScriptToEvaluateOnNewDocument(`(function(){
+  const bad=(u)=>/trafficroutehub|ct38l3k\.php|onclicka|popunder|doubleclick|propellerads/i.test(String(u||''));
+  try{ Object.defineProperty(window,'open',{configurable:true,writable:true,value:function(u){ if(bad(u)) return null; return null; }});}catch(e){ window.open=function(u){ if(bad(u)) return null; return null; }; }
+  const blockNav=(u)=>{ if(bad(u)) { throw new Error('blocked nav'); } };
+  try{ const _a=location.assign.bind(location); location.assign=function(u){ if(bad(u)) return; return _a(u); }; }catch(e){}
+  try{ const _r=location.replace.bind(location); location.replace=function(u){ if(bad(u)) return; return _r(u); }; }catch(e){}
+  try{ const _ps=history.pushState.bind(history); history.pushState=function(){ return _ps.apply(history, arguments); }; }catch(e){}
+  document.addEventListener('click',function(e){ const a=e.target&&e.target.closest?e.target.closest('a[href],area[href]'):null; if(a&&bad(a.href)){ e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  window.addEventListener('beforeunload', function(){ /* noop */ }, true);
+})();`).Do(ctx)
+		return err
+	}))
 	tasks = append(tasks, chromedp.Navigate(url))
 	tasks = append(tasks, chromedp.WaitReady("body"))
 
@@ -291,13 +357,19 @@ func (bs *BrowserSession) NavigateScrollPaginateAndEvaluate(url string, opts Nav
 		if isCF {
 			cf.LogCFBrowserAction("CFChallengeDetected", url, injected, false, nil)
 
+			challengeURL := cf.GetChallengeURL(cfInfo, url)
+
 			if bs.bypassData != nil {
+				// Stored bypass data failed (stale/bad). Discard it, then open browser
+				// so user can solve challenge and import fresh data.
 				cf.MarkCookieAsFailed(bs.domain)
 				cf.DeleteDomain(bs.domain)
 			}
-
-			challengeURL := cf.GetChallengeURL(cfInfo, url)
-			cf.OpenInBrowser(challengeURL)
+			if err := cf.OpenInBrowser(challengeURL); err != nil {
+				log.Printf("[Browser:%s] Failed to open browser for CF challenge: %v", bs.domain, err)
+			} else {
+				log.Printf("[Browser:%s] Opened browser for CF challenge: %s", bs.domain, challengeURL)
+			}
 
 			return &cf.CfChallengeError{
 				URL:        challengeURL,
@@ -307,10 +379,103 @@ func (bs *BrowserSession) NavigateScrollPaginateAndEvaluate(url string, opts Nav
 		}
 	}
 
+	dismissOverlay := `(function(){
+  const bad=(u)=>/trafficroutehub|ct38l3k\.php|onclicka|popunder|doubleclick/i.test(String(u||''));
+  const clickIf = (el)=>{ if(!el) return false; try{ el.click(); return true; }catch(e){ return false; } };
+  const sels = ['button[aria-label*="close" i]','[aria-label*="close" i]','[class*="close" i]','[id*="close" i]','button.close','.close','[data-dismiss]','.pum-close','.popmake-close'];
+  for (const s of sels) { for (const el of document.querySelectorAll(s)) { const r=el.getBoundingClientRect?.()||{width:1,height:1}; if(r.width>=0&&r.height>=0 && clickIf(el)) return true; } }
+  for (const el of document.querySelectorAll('button,a,div,span')) {
+    const t=(el.textContent||'').trim().toLowerCase();
+    if (t==='x' || t==='×' || t==='close' || t==='no thanks' || t==='continue' || t==='✕' || t==='✖') { if (clickIf(el)) return true; }
+  }
+  for (const el of document.querySelectorAll('iframe')) {
+    const src=el.getAttribute('src')||'';
+    const r=el.getBoundingClientRect();
+    if (bad(src) || (r.width>150 && r.height>150)) { try{el.remove();}catch(e){} }
+  }
+  for (const el of document.querySelectorAll('[class*="overlay" i],[class*="popup" i],[id*="overlay" i],[id*="popup" i],[class*="modal" i],[class*="backdrop" i]')) {
+    const r=el.getBoundingClientRect();
+    const st=getComputedStyle(el);
+    if ((parseInt(st.zIndex||'0',10)>10 || st.position==='fixed') && r.width>100 && r.height>100) { try{el.remove();}catch(e){} }
+  }
+  document.documentElement.style.overflow='auto'; if(document.body){document.body.style.overflow='auto';}
+  return false;
+})();`
+	isExpectedLocation := func() (bool, string) {
+		cur, _ := bs.Location()
+		if cur == "" {
+			return false, cur
+		}
+		p, err := neturl.Parse(cur)
+		if err != nil {
+			return false, cur
+		}
+		if strings.EqualFold(p.Scheme, "chrome-error") || strings.EqualFold(p.Hostname(), "chromewebdata") {
+			return false, cur
+		}
+		h := strings.ToLower(p.Hostname())
+		exp := strings.ToLower(strings.TrimPrefix(bs.domain, "www."))
+		hb := strings.ToLower(strings.TrimPrefix(h, "www."))
+		if exp == "" || hb == exp || strings.HasSuffix(hb, "."+exp) {
+			return true, cur
+		}
+		return false, cur
+	}
+	recoverToTarget := func() {
+		_ = chromedp.Run(ctx, chromedp.Stop())
+		_ = chromedp.Run(ctx, chromedp.Navigate(url))
+		_ = chromedp.Run(ctx, chromedp.WaitReady("body"))
+		_ = chromedp.Run(ctx, chromedp.Sleep(900*time.Millisecond))
+	}
+	for {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		ok, badURL := isExpectedLocation()
+		if !ok {
+			log.Printf("[Browser:%s] Redirected to %s, recovering to %s", bs.domain, badURL, url)
+			recoverToTarget()
+			_ = chromedp.Run(ctx, chromedp.Sleep(900*time.Millisecond))
+			ok, badURL = isExpectedLocation()
+			if !ok {
+				// Blocked navigation may leave chrome-error page; keep recovering until
+				// context timeout instead of hard-failing.
+				_ = chromedp.Run(ctx, chromedp.Sleep(500*time.Millisecond))
+				continue
+			}
+		}
+		_ = chromedp.Run(ctx, chromedp.Evaluate(dismissOverlay, nil))
+		_ = chromedp.Run(ctx, chromedp.Sleep(500*time.Millisecond))
+		baseHref := ""
+		_ = chromedp.Run(ctx, chromedp.Evaluate(`(document.querySelector("base") && document.querySelector("base").href) || ""`, &baseHref))
+		bodySnippet := ""
+		_ = chromedp.Run(ctx, chromedp.Evaluate(`(document.body && document.body.innerText || "").slice(0,200)`, &bodySnippet))
+		looksInterstitial := strings.Contains(baseHref, "landers/") || strings.Contains(strings.ToLower(bodySnippet), "trafficroutehub")
+		if looksInterstitial {
+			log.Printf("[Browser:%s] Interstitial detected, recovering to %s", bs.domain, url)
+			recoverToTarget()
+			_ = chromedp.Run(ctx, chromedp.Sleep(700*time.Millisecond))
+			continue
+		}
+		if ok2, _ := isExpectedLocation(); ok2 {
+			break
+		}
+	}
+
 	if opts.WaitSelector != "" {
 		if err := chromedp.Run(ctx, chromedp.WaitVisible(opts.WaitSelector, chromedp.ByQuery)); err != nil {
-			cf.LogCFError("NavigateScrollPaginateAndEvaluate-Wait", bs.domain, err)
-			return fmt.Errorf("wait for %q failed: %w", opts.WaitSelector, err)
+			currentURL, _ := bs.Location()
+			title := ""
+			_ = chromedp.Run(ctx, chromedp.Title(&title))
+			bodySnippet := ""
+			_ = chromedp.Run(ctx, chromedp.Evaluate(`(document.body && document.body.innerText || "").slice(0,200)`, &bodySnippet))
+			baseHref := ""
+			_ = chromedp.Run(ctx, chromedp.Evaluate(`(document.querySelector("base") && document.querySelector("base").href) || ""`, &baseHref))
+			if strings.Contains(baseHref, "landers/") || strings.Contains(strings.ToLower(bodySnippet), "trafficroutehub") {
+				return fmt.Errorf("landed on interstitial/redirect page at %s (title=%q) - not the manga site", currentURL, title)
+			}
+			cf.LogCFError("NavigateScrollPaginateAndEvaluate-Wait", bs.domain, fmt.Errorf("%w (url=%s title=%q)", err, currentURL, title))
+			return fmt.Errorf("wait for %q failed at %s (title=%q): %w", opts.WaitSelector, currentURL, title, err)
 		}
 	}
 
@@ -423,13 +588,16 @@ func (bs *BrowserSession) Navigate(url string, waitSelector string) error {
 	if isCF {
 		cf.LogCFBrowserAction("CFChallengeDetected", url, injected, false, nil)
 
+		challengeURL := cf.GetChallengeURL(cfInfo, url)
+
 		if bs.bypassData != nil {
+			// Tried stored bypass data and still hit CF: discard stale/bad data.
+			// Do not reopen browser to avoid challenge-open loop after user imports.
 			cf.MarkCookieAsFailed(bs.domain)
 			cf.DeleteDomain(bs.domain)
+		} else {
+			cf.OpenInBrowser(challengeURL)
 		}
-
-		challengeURL := cf.GetChallengeURL(cfInfo, url)
-		cf.OpenInBrowser(challengeURL)
 
 		return &cf.CfChallengeError{
 			URL:        challengeURL,
@@ -442,6 +610,14 @@ func (bs *BrowserSession) Navigate(url string, waitSelector string) error {
 }
 
 // Evaluate runs JavaScript and returns the result
+func (bs *BrowserSession) Location() (string, error) {
+	ctx, cancel := context.WithTimeout(bs.ctx, 5*time.Second)
+	defer cancel()
+	var loc string
+	err := chromedp.Run(ctx, chromedp.Location(&loc))
+	return loc, err
+}
+
 func (bs *BrowserSession) Evaluate(js string, res interface{}) error {
 	timeout := 30 * time.Second
 	ctx, cancel := context.WithTimeout(bs.ctx, timeout)

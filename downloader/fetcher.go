@@ -8,6 +8,7 @@ import (
 	"log"
 	"math"
 	"net/url"
+	"strings"
 	"time"
 
 	"kansho/cf"
@@ -26,6 +27,66 @@ func DomainFromURL(rawURL, hint string) string {
 		return hint
 	}
 	return parsed.Hostname()
+}
+
+// ResolveBypassDomain picks the domain key used for CF bypass data.
+// Prefers exact URL host when data exists; falls back to site hint/aliases
+// (handles domain migrations when host/TLD changes).
+func ResolveBypassDomain(rawURL, hint string) string {
+	d := DomainFromURL(rawURL, hint)
+	if _, err := cf.LoadFromFile(d); err == nil {
+		return d
+	}
+	candidates := []string{}
+	if hint != "" && hint != d {
+		candidates = append(candidates, hint)
+	}
+	add := func(v string) {
+		if v == "" || v == d {
+			return
+		}
+		for _, c := range candidates {
+			if c == v {
+				return
+			}
+		}
+		candidates = append(candidates, v)
+	}
+	if strings.HasPrefix(d, "www.") {
+		add(strings.TrimPrefix(d, "www."))
+	} else {
+		add("www." + d)
+	}
+	if hint != "" {
+		if strings.HasPrefix(hint, "www.") {
+			add(strings.TrimPrefix(hint, "www."))
+		} else {
+			add("www." + hint)
+		}
+	}
+	for _, c := range candidates {
+		if _, err := cf.LoadFromFile(c); err == nil {
+			return c
+		}
+	}
+	if hint != "" && d != hint {
+		dBase := strings.TrimPrefix(d, "www.")
+		hBase := strings.TrimPrefix(hint, "www.")
+		trimTLD := func(s string) string {
+			parts := strings.Split(s, ".")
+			if len(parts) > 2 {
+				return strings.Join(parts[:len(parts)-1], ".")
+			}
+			if len(parts) == 2 {
+				return parts[0]
+			}
+			return s
+		}
+		if trimTLD(dBase) != "" && trimTLD(dBase) == trimTLD(hBase) {
+			return hint
+		}
+	}
+	return d
 }
 
 // FetchChapterURLs fetches chapter URLs using site's extraction method.
@@ -222,7 +283,7 @@ func extractChaptersWithJS(ctx context.Context, mangaURL string, site SitePlugin
 	// to be returned, which triggers the CF dialog in the UI.
 	// Skip the prompt if CF data already exists on disk.
 	if manualSite, ok := site.(ManualCFPromptSite); ok && manualSite.NeedsManualCFPrompt() {
-		domain := DomainFromURL(mangaURL, site.GetDomain())
+		domain := ResolveBypassDomain(mangaURL, site.GetDomain())
 		if _, err := cf.LoadFromFile(domain); err != nil {
 			log.Printf("[Downloader] No CF data on disk for %s — opening browser for manual capture", domain)
 			if err := cf.OpenInBrowser(mangaURL); err != nil {
@@ -242,7 +303,7 @@ func extractChaptersWithJS(ctx context.Context, mangaURL string, site SitePlugin
 
 	var rawData []map[string]string
 
-	session, err := NewBrowserSession(jsCtx, DomainFromURL(mangaURL, site.GetDomain()), site.NeedsCFBypass())
+	session, err := NewBrowserSession(jsCtx, ResolveBypassDomain(mangaURL, site.GetDomain()), site.NeedsCFBypass())
 	if err != nil {
 		return nil, err
 	}
@@ -256,7 +317,13 @@ func extractChaptersWithJS(ctx context.Context, mangaURL string, site SitePlugin
 	for _, data := range rawData {
 		filename := site.NormalizeChapterFilename(data)
 		url := site.NormalizeChapterURL(data["url"], mangaURL)
+		if url == "" || filename == "" {
+			continue
+		}
 		result[filename] = url
+	}
+	if len(result) == 0 {
+		return nil, fmt.Errorf("no chapters found on %s (selector/js returned 0 items)", mangaURL)
 	}
 
 	return result, nil
@@ -267,7 +334,7 @@ func extractChaptersWithSelector(ctx context.Context, mangaURL string, site Site
 	fetchCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	html, err := FetchHTML(fetchCtx, mangaURL, DomainFromURL(mangaURL, site.GetDomain()), site.NeedsCFBypass(), method.WaitSelector)
+	html, err := FetchHTML(fetchCtx, mangaURL, ResolveBypassDomain(mangaURL, site.GetDomain()), site.NeedsCFBypass(), method.WaitSelector)
 	if err != nil {
 		return nil, err
 	}
@@ -335,7 +402,7 @@ func extractImagesWithJS(ctx context.Context, chapterURL string, site SitePlugin
 
 	var imageURLs []string
 
-	session, err := NewBrowserSession(jsCtx, DomainFromURL(chapterURL, site.GetDomain()), site.NeedsCFBypass())
+	session, err := NewBrowserSession(jsCtx, ResolveBypassDomain(chapterURL, site.GetDomain()), site.NeedsCFBypass())
 	if err != nil {
 		return nil, err
 	}
@@ -374,7 +441,7 @@ func extractImagesWithSelector(ctx context.Context, chapterURL string, site Site
 	fetchCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	html, err := FetchHTML(fetchCtx, chapterURL, DomainFromURL(chapterURL, site.GetDomain()), site.NeedsCFBypass(), method.WaitSelector)
+	html, err := FetchHTML(fetchCtx, chapterURL, ResolveBypassDomain(chapterURL, site.GetDomain()), site.NeedsCFBypass(), method.WaitSelector)
 	if err != nil {
 		return nil, err
 	}
@@ -420,7 +487,7 @@ func extractImagesCustom(ctx context.Context, chapterURL string, site SitePlugin
 		if d, ok := site.(DebugSite); ok {
 			dbg = d.Debugger()
 		}
-		html, err = FetchHTMLBatched(ctx, chapterURL, DomainFromURL(chapterURL, site.GetDomain()), site.NeedsCFBypass(), dbg)
+		html, err = FetchHTMLBatched(ctx, chapterURL, ResolveBypassDomain(chapterURL, site.GetDomain()), site.NeedsCFBypass(), dbg)
 		if err != nil {
 			return nil, fmt.Errorf("failed to get rendered HTML via browser: %w", err)
 		}
@@ -454,7 +521,7 @@ func extractChaptersWithAPI(ctx context.Context, mangaURL string, site SitePlugi
 		return nil, fmt.Errorf("API function not provided")
 	}
 
-	client, err := NewAPIClient(DomainFromURL(mangaURL, site.GetDomain()), site.NeedsCFBypass())
+	client, err := NewAPIClient(ResolveBypassDomain(mangaURL, site.GetDomain()), site.NeedsCFBypass())
 	if err != nil {
 		return nil, fmt.Errorf("failed to create API client: %w", err)
 	}
@@ -492,7 +559,7 @@ func extractImagesWithAPI(ctx context.Context, chapterURL string, site SitePlugi
 		return nil, fmt.Errorf("API function not provided")
 	}
 
-	client, err := NewAPIClient(DomainFromURL(chapterURL, site.GetDomain()), site.NeedsCFBypass())
+	client, err := NewAPIClient(ResolveBypassDomain(chapterURL, site.GetDomain()), site.NeedsCFBypass())
 	if err != nil {
 		return nil, fmt.Errorf("failed to create API client: %w", err)
 	}
