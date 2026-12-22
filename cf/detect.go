@@ -30,6 +30,17 @@ type CfInfo struct {
 // Detectcf inspects the HTTP response and determines
 // whether CF is blocking or challenging the request.
 func Detectcf(resp *http.Response) (bool, *CfInfo, error) {
+	return detectcf(resp, false)
+}
+
+// DetectcfForDomain applies domain-specific challenge detection exceptions.
+func DetectcfForDomain(resp *http.Response, domain string) (bool, *CfInfo, error) {
+	domain = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(domain)), ".")
+	ignoreTurnstileMarkup := domain == "mangaread.org" || strings.HasSuffix(domain, ".mangaread.org")
+	return detectcf(resp, ignoreTurnstileMarkup)
+}
+
+func detectcf(resp *http.Response, ignoreTurnstileMarkup bool) (bool, *CfInfo, error) {
 	if resp == nil {
 		return false, nil, nil
 	}
@@ -81,6 +92,11 @@ func Detectcf(resp *http.Response) (bool, *CfInfo, error) {
 	if resp.StatusCode == 429 {
 		info.Indicators = append(info.Indicators, "429 Rate limit")
 		logCF("  Indicator: 429 Rate Limit")
+	}
+	if ignoreTurnstileMarkup && strings.EqualFold(strings.TrimSpace(resp.Header.Get("cf-mitigated")), "challenge") {
+		info.Indicators = append(info.Indicators, "Cloudflare challenge response header")
+		match = true
+		logCF("  Indicator: cf-mitigated: challenge")
 	}
 
 	// Identify Cloudflare Server Header
@@ -217,12 +233,17 @@ func Detectcf(resp *http.Response) (bool, *CfInfo, error) {
 		logCF("  Meta redirect: %s", info.MetaRedirect)
 	}
 
-	// Detect Turnstile CAPTCHA
+	// Mangaread embeds Turnstile markup on normal pages, so its presence alone
+	// must not block downloads for that domain.
 	if strings.Contains(body, "cf-turnstile") {
 		info.Turnstile = true
 		info.Indicators = append(info.Indicators, "Turnstile CAPTCHA")
-		match = true
-		logCF("  Indicator: Turnstile CAPTCHA detected")
+		if ignoreTurnstileMarkup {
+			logCF("  Informational indicator: Turnstile widget markup present")
+		} else {
+			match = true
+			logCF("  Indicator: Turnstile CAPTCHA detected")
+		}
 	}
 
 	// ---------------------------
@@ -251,5 +272,9 @@ func DetectFromColly(r *colly.Response) (bool, *CfInfo, error) {
 		Header:     make(http.Header),
 	}
 
-	return Detectcf(httpResp)
+	domain := ""
+	if r.Request != nil && r.Request.URL != nil {
+		domain = r.Request.URL.Hostname()
+	}
+	return DetectcfForDomain(httpResp, domain)
 }

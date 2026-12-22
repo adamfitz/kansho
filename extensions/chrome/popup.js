@@ -454,11 +454,24 @@ chrome.tabs.query({ active: true, currentWindow: true }, async ([tab]) => {
     const result = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
       func: () => {
-        // Check if the page contains cf-related text or elements
-        // This returns true/false
-        return document.body.textContent.toLowerCase().includes('cf') ||
-               document.body.textContent.toLowerCase().includes('checking your browser') ||
-               document.querySelector('[class*="cf-"]') !== null;
+        const host = location.hostname.toLowerCase();
+        const isMangaread = host === 'mangaread.org' || host.endsWith('.mangaread.org');
+        if (!isMangaread) {
+          return document.body.textContent.toLowerCase().includes('cf') ||
+                 document.body.textContent.toLowerCase().includes('checking your browser') ||
+                 document.querySelector('[class*="cf-"]') !== null;
+        }
+
+        const title = document.title.toLowerCase();
+        const text = document.body?.innerText.toLowerCase() || '';
+        const html = document.documentElement?.innerHTML.toLowerCase() || '';
+
+        return title.includes('just a moment') ||
+               text.includes('checking your browser') ||
+               text.includes('verify you are human') ||
+               text.includes('attention required') ||
+               html.includes('cloudflare-browser-verification') ||
+               document.querySelector('#challenge-form, [name^="cf_chl_"]') !== null;
       }
     });
     

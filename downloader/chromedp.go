@@ -349,7 +349,7 @@ func (bs *BrowserSession) NavigateScrollPaginateAndEvaluate(url string, opts Nav
 			Header:     make(http.Header),
 		}
 
-		isCF, cfInfo, cfErr := cf.Detectcf(fakeResp)
+		isCF, cfInfo, cfErr := cf.DetectcfForDomain(fakeResp, bs.domain)
 		if cfErr != nil {
 			cf.LogCFError("DetectCF", bs.domain, cfErr)
 		}
@@ -580,7 +580,7 @@ func (bs *BrowserSession) Navigate(url string, waitSelector string) error {
 		Header:     make(http.Header),
 	}
 
-	isCF, cfInfo, cfErr := cf.Detectcf(fakeResp)
+	isCF, cfInfo, cfErr := cf.DetectcfForDomain(fakeResp, bs.domain)
 	if cfErr != nil {
 		cf.LogCFError("Navigate-DetectCF", bs.domain, cfErr)
 	}
