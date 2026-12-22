@@ -20,6 +20,7 @@ var sitePlugins = map[string]func() downloader.SitePlugin{
 	"asurascans":   func() downloader.SitePlugin { return &AsuraSite{} },
 	"mangakatana":  func() downloader.SitePlugin { return &MangakatanaSite{} },
 	"mangadex":     func() downloader.SitePlugin { return &MangadexSite{} },
+	"mangaread":    func() downloader.SitePlugin { return &MangareadSite{} },
 	"stonescape":   func() downloader.SitePlugin { return &StonescapeSite{} },
 	"vortexscans":  func() downloader.SitePlugin { return &VortexscansSite{} },
 	"cubari":       func() downloader.SitePlugin { return &CubariSite{} },
@@ -72,6 +73,7 @@ func init() {
 	config.RegisterSite("asurascans", AsuraDownloadChapters)
 	config.RegisterSite("mangakatana", MangakatanaDownloadChapters) // Implements downloader interface
 	config.RegisterSite("mangadex", MangadexDownloadChapters)       // Implements downloader interface
+	config.RegisterSite("mangaread", MangareadDownloadChapters)     // Implements downloader interface
 	config.RegisterSite("stonescape", StonescapeDownloadChapters)   // Implements downloader interface
 	config.RegisterSite("vortexscans", VortexscansDownloadChapters) // Implements downloader interface
 	config.RegisterSite("cubari", CubariDownloadChapters)           // Implements downloader interface
