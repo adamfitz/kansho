@@ -21,7 +21,7 @@ var sitePlugins = map[string]func() downloader.SitePlugin{
 	"mangakatana":  func() downloader.SitePlugin { return &MangakatanaSite{} },
 	"mangadex":     func() downloader.SitePlugin { return &MangadexSite{} },
 	"stonescape":   func() downloader.SitePlugin { return &StonescapeSite{} },
-	"ravenscans":   func() downloader.SitePlugin { return &RavenscansSite{} },
+	"vortexscans":  func() downloader.SitePlugin { return &VortexscansSite{} },
 	"cubari":       func() downloader.SitePlugin { return &CubariSite{} },
 	"flamecomics":  func() downloader.SitePlugin { return &FlameComicsSite{} },
 	"weebcentral":  func() downloader.SitePlugin { return &WeebcentralSite{} },
@@ -73,7 +73,7 @@ func init() {
 	config.RegisterSite("mangakatana", MangakatanaDownloadChapters) // Implements downloader interface
 	config.RegisterSite("mangadex", MangadexDownloadChapters)       // Implements downloader interface
 	config.RegisterSite("stonescape", StonescapeDownloadChapters)   // Implements downloader interface
-	config.RegisterSite("ravenscans", RavenscansDownloadChapters)   // Implements downloader interface
+	config.RegisterSite("vortexscans", VortexscansDownloadChapters) // Implements downloader interface
 	config.RegisterSite("cubari", CubariDownloadChapters)           // Implements downloader interface
 	config.RegisterSite("flamecomics", FlameComicsDownloadChapters) // Implements downloader interface
 	config.RegisterSite("weebcentral", WeebcentralDownloadChapters) // Implements downloader interface

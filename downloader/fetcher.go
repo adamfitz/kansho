@@ -31,7 +31,7 @@ func DomainFromURL(rawURL, hint string) string {
 
 // ResolveBypassDomain picks the domain key used for CF bypass data.
 // Prefers exact URL host when data exists; falls back to site hint/aliases
-// (handles migrations like ravenscans.net -> ravenscans.org).
+// (handles domain migrations when host/TLD changes).
 func ResolveBypassDomain(rawURL, hint string) string {
 	d := DomainFromURL(rawURL, hint)
 	if _, err := cf.LoadFromFile(d); err == nil {
