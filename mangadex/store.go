@@ -353,6 +353,24 @@ func (s *Store) EnsureSchema() error {
 		owner       TEXT NOT NULL DEFAULT '',
 		acquired_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 	);
+	CREATE TABLE IF NOT EXISTS metadata_verification_failures (
+		id             INTEGER PRIMARY KEY AUTOINCREMENT,
+		platform       TEXT NOT NULL DEFAULT '',
+		manga_key      TEXT NOT NULL DEFAULT '',
+		title          TEXT NOT NULL DEFAULT '',
+		type           TEXT NOT NULL DEFAULT '',
+		site           TEXT NOT NULL DEFAULT '',
+		location       TEXT NOT NULL DEFAULT '',
+		file_path      TEXT NOT NULL,
+		file_name      TEXT NOT NULL DEFAULT '',
+		error          TEXT NOT NULL DEFAULT '',
+		updated_at     DATETIME DEFAULT CURRENT_TIMESTAMP,
+		UNIQUE(platform, file_path)
+	);
+	CREATE INDEX IF NOT EXISTS idx_metadata_verification_failures_platform
+		ON metadata_verification_failures (platform, title, file_name);
+	CREATE INDEX IF NOT EXISTS idx_metadata_verification_failures_key
+		ON metadata_verification_failures (platform, manga_key);
 	PRAGMA user_version = 10;
 	`
 	_, err := s.conn.Exec(schema)
@@ -1201,4 +1219,11 @@ func (s *Store) SetCoverCache(id string, data []byte, coverURL string) error {
 			ON CONFLICT(mangadex_id) DO UPDATE SET cover_jpeg = excluded.cover_jpeg, cover_url = excluded.cover_url, updated_at = CURRENT_TIMESTAMP`, id, data, coverURL)
 		return err
 	})
+}
+
+func (s *Store) Platform() string {
+	if strings.TrimSpace(s.platform) == "" {
+		return "linux"
+	}
+	return s.platform
 }
