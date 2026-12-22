@@ -77,6 +77,9 @@ type metadataRun struct {
 	info         *mangadex.MangaInfo
 	key          string
 	title        string
+	typeName     string
+	site         string
+	location     string
 	action       string
 	remaining    int
 	chapters     metadataKindCounts
@@ -87,9 +90,9 @@ type metadataRun struct {
 	done         func(metadataRunSummary)
 }
 
-// submitMetadataRun queues one task per file so only one CBZ is opened,
-// checked or rewritten at a time. onDone runs after every accepted or skipped
-// file has finished.
+// submitMetadataRun queues one task per file. The queue runs up to 4 workers but
+// never runs two tasks for the same title concurrently. onDone runs after every
+// accepted or skipped file has finished.
 func submitMetadataRun(action string, store *mangadex.Store, info *mangadex.MangaInfo, manga *config.Bookmarks, files []metadata.ChapterFile, onDone func(metadataRunSummary)) int {
 	if len(files) == 0 {
 		return 0
@@ -99,6 +102,9 @@ func submitMetadataRun(action string, store *mangadex.Store, info *mangadex.Mang
 		info:         info,
 		key:          metadata.MangaSourceKey(*manga),
 		title:        manga.Title,
+		typeName:     manga.Type,
+		site:         manga.Site,
+		location:     manga.Location,
 		action:       action,
 		remaining:    len(files),
 		allowAdvance: true,
@@ -113,6 +119,7 @@ func submitMetadataRun(action string, store *mangadex.Store, info *mangadex.Mang
 			Action:    action,
 			Title:     manga.Title,
 			Chapter:   metadataChapterLabel(file),
+			TitleKey:  run.key,
 			DedupeKey: fmt.Sprintf("metadata:%s:%s:%s", run.key, action, file.Name),
 			Run: func(ctx context.Context) error {
 				return run.runFile(file, &fixed)
@@ -143,12 +150,33 @@ func (r *metadataRun) runFile(file metadata.ChapterFile, fixed *bool) error {
 	}
 
 	r.mu.Lock()
-	defer r.mu.Unlock()
+	allowAdvance := r.allowAdvance
+	r.mu.Unlock()
+
 	if err != nil {
+		r.mu.Lock()
 		r.allowAdvance = false
+		r.mu.Unlock()
+		if dbErr := r.store.UpsertMetadataVerificationFailure(mangadex.MetadataVerificationFailure{
+			MangaKey: r.key,
+			Title:    r.title,
+			Type:     r.typeName,
+			Site:     r.site,
+			Location: r.location,
+			FilePath: file.Path,
+			FileName: file.Name,
+			Error:    err.Error(),
+		}, r.store.Platform()); dbErr != nil {
+			log.Printf("[Metadata] Could not store verification failure for %s: %v", file.Name, dbErr)
+		}
 		return err
 	}
-	if !r.allowAdvance {
+
+	if dbErr := r.store.DeleteMetadataVerificationFailure(r.store.Platform(), file.Path); dbErr != nil {
+		log.Printf("[Metadata] Could not clear verification failure for %s: %v", file.Name, dbErr)
+	}
+
+	if !allowAdvance {
 		return nil
 	}
 	switch {

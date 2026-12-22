@@ -316,7 +316,7 @@ func (s *MainStatusBar) stopPoolSpinner() {
 var refreshDotsFrames = []string{"...", "..", "."}
 
 // metadataDotsFrames is the same animated indicator for metadata queue rows.
-var metadataDotsFrames = []string{"...", "..", "."}
+var metadataDotsFrames = []string{"|", "/", "-", "\\"}
 
 // dotsInterval is how often the dialog's dot indicator advances its frame.
 const dotsInterval = 400 * time.Millisecond
@@ -520,30 +520,30 @@ func (s *MainStatusBar) rebuildMetadataRows(jobs []metadataqueue.Job) {
 	s.metaLabels = nil
 	s.metaDotsLabels = nil
 	s.metaRowsBox.Objects = nil
-	if len(jobs) == 0 {
-		if s.metaTitle != nil {
-			s.metaTitle.SetText("Waiting for the metadata worker")
-		}
-		if s.metaCounts != nil {
-			s.metaCounts.SetText(fmt.Sprintf("%d running · %d queued", s.metaCurStatus.Running, s.metaCurStatus.Queued))
-		}
-		s.metaRowsBox.Refresh()
-		return
-	}
 
-	current := jobs[0]
+	action := "Metadata"
+	if len(jobs) > 0 && jobs[0].Action != "" {
+		action = jobs[0].Action
+	}
 	if s.metaTitle != nil {
-		s.metaTitle.SetText(current.Title)
+		if len(jobs) == 0 {
+			s.metaTitle.SetText("Waiting for the metadata worker")
+		} else {
+			s.metaTitle.SetText(action + " metadata")
+		}
 	}
 	if s.metaCounts != nil {
 		s.metaCounts.SetText(fmt.Sprintf("%d running · %d queued", s.metaCurStatus.Running, s.metaCurStatus.Queued))
 	}
-
-	text := current.Action
-	if current.Chapter != "" {
-		text = fmt.Sprintf("%s · %s", current.Action, current.Chapter)
+	if len(jobs) == 0 {
+		s.metaRowsBox.Refresh()
+		return
 	}
-	label := widget.NewLabel(text)
+
+	label := widget.NewLabel("Checking files...")
+	if action == "Repair" {
+		label.SetText("Repairing files...")
+	}
 	dots := widget.NewLabel(metadataDotsFrames[0])
 	dots.TextStyle = fyne.TextStyle{Monospace: true}
 	s.metaLabels = append(s.metaLabels, label)

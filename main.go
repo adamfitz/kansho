@@ -60,6 +60,11 @@ func main() {
 			ui.ShowPreferencesDialog(kanshoApp, myWindow)
 		}),
 		fyne.NewMenuItemSeparator(),
+		fyne.NewMenuItem("Statistics", func() {
+			log.Println("[UI] Kansho Statistics opened (GUI)")
+			ui.ShowStatisticsView(myWindow)
+		}),
+		fyne.NewMenuItemSeparator(),
 		fyne.NewMenuItem("Logs", func() {
 			log.Println("[UI] Kansho Logs opened (GUI)")
 			ui.ShowLogWindow(kanshoApp)
