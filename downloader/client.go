@@ -200,7 +200,7 @@ func (c *HTTPClient) fetchHTMLAttempt(ctx context.Context, targetURL string) (st
 	resp.Body = io.NopCloser(bytes.NewReader(bodyBytes))
 
 	// Check for CF challenge
-	isCF, cfInfo, err := cf.Detectcf(resp)
+	isCF, cfInfo, err := cf.DetectcfForDomain(resp, c.domain)
 	if err != nil {
 		return "", fmt.Errorf("CF detection error: %w", err)
 	}

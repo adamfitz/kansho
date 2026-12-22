@@ -83,6 +83,13 @@ sites:
       shortname: false
       title: true
       location: true
+  - name: mangaread
+    display_name: mangaread
+    required_fields:
+      url: true
+      shortname: false
+      title: true
+      location: true
   - name: cubari
     display_name: cubari
     required_fields:
