@@ -1,6 +1,7 @@
 package sites
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"log"
@@ -9,6 +10,8 @@ import (
 
 	"kansho/config"
 	"kansho/downloader"
+
+	"github.com/PuerkitoBio/goquery"
 )
 
 // MgekoSite implements the SitePlugin interface for mgeko.cc
@@ -52,17 +55,43 @@ func (m *MgekoSite) GetChapterExtractionMethod() *downloader.ChapterExtractionMe
 }
 
 // GetImageExtractionMethod returns HOW to extract images
-// Uses JavaScript to extract image URLs from the chapter page
 func (m *MgekoSite) GetImageExtractionMethod() *downloader.ImageExtractionMethod {
 	return &downloader.ImageExtractionMethod{
-		Type:         "javascript",
-		WaitSelector: "#chapter-reader img",
-		JavaScript: `
-			[...document.querySelectorAll('#chapter-reader img')]
-			.map(img => img.src)
-			.filter(src => src && src.trim() !== '')
-		`,
+		Type:         "custom",
+		CustomParser: parseMgekoImages,
 	}
+}
+
+func parseMgekoImages(html string) ([]string, error) {
+	doc, err := goquery.NewDocumentFromReader(bytes.NewReader([]byte(html)))
+	if err != nil {
+		return nil, fmt.Errorf("parse mgeko chapter HTML: %w", err)
+	}
+
+	seen := make(map[string]struct{})
+	out := make([]string, 0, 32)
+	collect := func(_ int, s *goquery.Selection) {
+		src := strings.TrimSpace(s.AttrOr("src", ""))
+		if src == "" {
+			src = strings.TrimSpace(s.AttrOr("data-src", ""))
+		}
+		if src == "" || strings.Contains(src, "loading_api_transparent") || strings.HasPrefix(src, "data:") {
+			return
+		}
+		if _, ok := seen[src]; ok {
+			return
+		}
+		seen[src] = struct{}{}
+		out = append(out, src)
+	}
+	doc.Find("#chapter-reader img").Each(collect)
+	if len(out) == 0 {
+		doc.Find("img.mgr-page, img[src*='imgsrv']").Each(collect)
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("no mgeko chapter images found")
+	}
+	return out, nil
 }
 
 // NormalizeChapterURL converts raw URL to absolute URL
