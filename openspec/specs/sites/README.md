@@ -32,6 +32,7 @@ Shared mechanics:
 | kingofshojo | `kingofshojo.go` | custom HTML → custom (`ts_reader.run` JSON) | [kingofshojo.md](kingofshojo.md) |
 | kunmanga | `kunmanga.go` | API JSON → javascript + browser download | [kunmanga.md](kunmanga.md) |
 | mangadex | `managdex.go` | API → API (@Home) | [mangadex.md](mangadex.md) |
+| manhwaread | `manhwaread.go` | custom HTML → base64 JSON/custom HTML | [manhwaread.md](manhwaread.md) |
 | mangaread | `mangaread.go` | custom HTML (Madara) | [mangaread.md](mangaread.md) |
 | mangakatana | `mangakatana.go` | javascript (CF detection) → custom (`var thzq`) | [mangakatana.md](mangakatana.md) |
 | manhuaus | `manhuaus.go` | custom HTML (HTTP-first) → custom HTML (HTTP-first) | [manhuaus.md](manhuaus.md) |
