@@ -37,6 +37,7 @@ The full list lives in the [Site Plugin Index](specs/sites/README.md). Individua
 | kingofshojo | [specs/sites/kingofshojo.md](specs/sites/kingofshojo.md) |
 | kunmanga | [specs/sites/kunmanga.md](specs/sites/kunmanga.md) |
 | mangadex | [specs/sites/mangadex.md](specs/sites/mangadex.md) |
+| manhwaread | [specs/sites/manhwaread.md](specs/sites/manhwaread.md) |
 | mangaread | [specs/sites/mangaread.md](specs/sites/mangaread.md) |
 | mangakatana | [specs/sites/mangakatana.md](specs/sites/mangakatana.md) |
 | manhuaus | [specs/sites/manhuaus.md](specs/sites/manhuaus.md) |

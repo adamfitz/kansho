@@ -33,6 +33,7 @@ var sitePlugins = map[string]func() downloader.SitePlugin{
 	"thunderscans": func() downloader.SitePlugin { return &ThunderscansSite{} },
 	"roliascans":   func() downloader.SitePlugin { return &RoliascansSite{} },
 	"valirscans":   func() downloader.SitePlugin { return &ValirscansSite{} },
+	"manhwaread":   func() downloader.SitePlugin { return &ManhwaReadSite{} },
 }
 
 // GetSitePlugin returns a new SitePlugin instance for the given site name,
@@ -86,6 +87,7 @@ func init() {
 	config.RegisterSite("thunderscans", ThunderscansDownloadChapters)
 	config.RegisterSite("roliascans", RoliascansDownloadChapters)
 	config.RegisterSite("valirscans", ValirscansDownloadChapters)
+	config.RegisterSite("manhwaread", ManhwaReadDownloadChapters)
 
 	// Register the generic single-chapter download dispatcher
 	config.RegisterChapterDownload(DownloadSingleChapter)
