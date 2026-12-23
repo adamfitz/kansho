@@ -233,6 +233,38 @@ func TestSelectedEnglishTitlePersistsAcrossUpsert(t *testing.T) {
 	}
 }
 
+func TestSelectedFallbackTitlePersistsWithoutEnglishTitles(t *testing.T) {
+	store := tempStore(t)
+	info := &MangaInfo{
+		ID:                   "fallback-title",
+		Title:                map[string]string{"ko": "Jeoldae Gunrim"},
+		SelectedEnglishTitle: "Bookmark title",
+	}
+	if err := store.Upsert(info); err != nil {
+		t.Fatalf("Upsert fallback title: %v", err)
+	}
+
+	got, err := store.LookupByID(info.ID)
+	if err != nil {
+		t.Fatalf("LookupByID: %v", err)
+	}
+	if got.SelectedEnglishTitle != "Bookmark title" || got.PrimaryEnglishTitle() != "Bookmark title" {
+		t.Fatalf("stored fallback = %q, resolved title = %q; want Bookmark title", got.SelectedEnglishTitle, got.PrimaryEnglishTitle())
+	}
+
+	refreshed := &MangaInfo{ID: info.ID, Title: map[string]string{"ko": "Jeoldae Gunrim"}}
+	if err := store.Upsert(refreshed); err != nil {
+		t.Fatalf("refresh Upsert: %v", err)
+	}
+	got, err = store.LookupByID(info.ID)
+	if err != nil {
+		t.Fatalf("LookupByID after refresh: %v", err)
+	}
+	if got.PrimaryEnglishTitle() != "Bookmark title" {
+		t.Fatalf("refreshed title = %q; want Bookmark title", got.PrimaryEnglishTitle())
+	}
+}
+
 func TestUpsertUpdatesExisting(t *testing.T) {
 	store := tempStore(t)
 

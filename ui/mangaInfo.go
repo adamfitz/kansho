@@ -134,7 +134,12 @@ func storeFetchedInfo(info *mangadex.MangaInfo, bookmarkTitle string) error {
 func chooseEnglishTitle(info *mangadex.MangaInfo, window fyne.Window, contextTitle string, chosen func()) {
 	candidates := info.EnglishTitleCandidates()
 	if len(candidates) == 0 {
-		dialog.ShowError(fmt.Errorf("MangaDex has no English title for %q", info.EnglishTitle()), window)
+		fallbackTitle := strings.TrimSpace(contextTitle)
+		if fallbackTitle == "" {
+			fallbackTitle = info.EnglishTitle()
+		}
+		info.SelectedEnglishTitle = fallbackTitle
+		chosen()
 		return
 	}
 	if info.SelectedEnglishTitle != "" && info.PrimaryEnglishTitle() != "" {
@@ -180,7 +185,7 @@ func retainEnglishTitleChoice(current, fresh *mangadex.MangaInfo) {
 }
 
 func displayWithEnglishTitle(info *mangadex.MangaInfo, bookmarkTitle string, window fyne.Window, display DisplayMangaInfoFunc) {
-	chooseEnglishTitle(info, window, "", func() {
+	chooseEnglishTitle(info, window, bookmarkTitle, func() {
 		if err := storeFetchedInfo(info, bookmarkTitle); err != nil {
 			dialog.ShowError(fmt.Errorf("could not store MangaDex info for %s: %v", info.ID, err), window)
 			return
@@ -614,7 +619,7 @@ func buildMangaInfoContent(parentWindow fyne.Window, replace func(fyne.CanvasObj
 					return
 				}
 				retainEnglishTitleChoice(info, fresh)
-				chooseEnglishTitle(fresh, parentWindow, "", func() {
+				chooseEnglishTitle(fresh, parentWindow, bookmarkTitle, func() {
 					if storeErr := storeFetchedInfo(fresh, bookmarkTitle); storeErr != nil {
 						notifyLabel.SetText(fmt.Sprintf("%s — fetched but not stored (%v).", display, storeErr))
 					}
@@ -648,7 +653,7 @@ func buildMangaInfoContent(parentWindow fyne.Window, replace func(fyne.CanvasObj
 					return
 				}
 				retainEnglishTitleChoice(info, fresh)
-				chooseEnglishTitle(fresh, parentWindow, "", func() {
+				chooseEnglishTitle(fresh, parentWindow, bookmarkTitle, func() {
 					if storeErr := storeFetchedInfo(fresh, bookmarkTitle); storeErr != nil {
 						log.Printf("[UI] Refresh of %s not stored: %v", id, storeErr)
 					}

@@ -79,6 +79,19 @@ func TestFromMangaInfoFallsBackToNonEnglishSeriesWithoutEnglishTitle(t *testing.
 	}
 }
 
+func TestFromMangaInfoUsesSelectedFallbackTitleWithoutEnglishTitle(t *testing.T) {
+	info := &mangadex.MangaInfo{
+		Title:                map[string]string{"ko": "Jeoldae Gunrim"},
+		OriginalLanguage:     "ko",
+		SelectedEnglishTitle: "Bookmark title",
+	}
+
+	comicInfo := FromMangaInfo(info)
+	if comicInfo.Series != "Bookmark title" {
+		t.Fatalf("Series = %q, want bookmark title", comicInfo.Series)
+	}
+}
+
 func TestVerifyForDirectoryUsesSelectedDirectoryForChapterFiles(t *testing.T) {
 	dir := t.TempDir()
 	cbzPath := filepath.Join(dir, "ch001.cbz")
