@@ -84,6 +84,12 @@ Every completed lookup outcome SHALL be written to the local database so the tit
 - AND the bookmarked manga title SHALL be mapped to the selected MangaDex title ID
 - AND the current OS bookmark row SHALL store that confirmed MangaDex ID for cross-platform sync
 
+#### Scenario: MangaDex title has no English title
+- GIVEN a MangaDex title has no English title
+- WHEN Kansho stores or refreshes metadata for a bookmark
+- THEN the bookmark's current title SHALL be used as the ComicInfo series title
+- AND the information pane and metadata updates SHALL remain available
+
 #### Scenario: Local lookup afterwards
 - GIVEN a bookmarked title has already been resolved to a MangaDex title once
 - WHEN the info button is clicked again for the same bookmark

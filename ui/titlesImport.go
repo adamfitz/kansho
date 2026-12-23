@@ -495,6 +495,7 @@ func storeImportedMangaDex(info *mangadex.MangaInfo, importTitle string, window 
 
 	candidates := info.EnglishTitleCandidates()
 	if len(candidates) == 0 {
+		info.SelectedEnglishTitle = strings.TrimSpace(importTitle)
 		apply()
 		return
 	}

@@ -12,21 +12,22 @@ import (
 // publishes for the title. The record is stored verbatim in the local SQLite
 // database after it is fetched from MangaDex.
 type MangaInfo struct {
-	ID                     string              `json:"id"`
-	Title                  map[string]string   `json:"title"`
-	AltTitles              []map[string]string `json:"altTitles"`
-	SelectedEnglishTitle   string              `json:"-"`
-	OriginalLanguage       string              `json:"originalLanguage"`
-	Description            map[string]string   `json:"description"`
-	Status                 string              `json:"status"`
-	PublicationDemographic string              `json:"publicationDemographic"`
-	Year                   *int                `json:"year"`
-	ContentRating          string              `json:"contentRating"`
-	Tags                   []TagInfo           `json:"tags"`
-	Author                 string              `json:"author"`
-	Artist                 string              `json:"artist"`
-	CoverURL               string              `json:"coverUrl"`
-	URL                    string              `json:"url"`
+	ID        string              `json:"id"`
+	Title     map[string]string   `json:"title"`
+	AltTitles []map[string]string `json:"altTitles"`
+	// SelectedEnglishTitle also stores the bookmark title when MangaDex has no English candidate.
+	SelectedEnglishTitle   string            `json:"-"`
+	OriginalLanguage       string            `json:"originalLanguage"`
+	Description            map[string]string `json:"description"`
+	Status                 string            `json:"status"`
+	PublicationDemographic string            `json:"publicationDemographic"`
+	Year                   *int              `json:"year"`
+	ContentRating          string            `json:"contentRating"`
+	Tags                   []TagInfo         `json:"tags"`
+	Author                 string            `json:"author"`
+	Artist                 string            `json:"artist"`
+	CoverURL               string            `json:"coverUrl"`
+	URL                    string            `json:"url"`
 }
 
 // TagInfo is a single MangaDex tag (genre/theme) with its per-language name.
@@ -63,14 +64,17 @@ func (m *MangaInfo) hasEnglishTitleCandidate(title string) bool {
 	return false
 }
 
-// PrimaryEnglishTitle returns the selected English title, or the sole English
-// candidate when unambiguous. It is empty when a choice is needed or no English
-// title exists.
+// PrimaryEnglishTitle returns the selected title, or the sole English
+// candidate when unambiguous. When MangaDex has no English title, a selected
+// bookmark title can be used as the metadata fallback.
 func (m *MangaInfo) PrimaryEnglishTitle() string {
 	if m.hasEnglishTitleCandidate(m.SelectedEnglishTitle) {
 		return m.SelectedEnglishTitle
 	}
 	titles := m.EnglishTitleCandidates()
+	if len(titles) == 0 && strings.TrimSpace(m.SelectedEnglishTitle) != "" {
+		return strings.TrimSpace(m.SelectedEnglishTitle)
+	}
 	if len(titles) == 1 {
 		return titles[0]
 	}

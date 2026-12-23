@@ -529,7 +529,7 @@ func rowToInfo(m *rowMeta) (*MangaInfo, error) {
 	_ = json.Unmarshal([]byte(m.AltTitlesJSON), &info.AltTitles)
 	_ = json.Unmarshal([]byte(m.DescriptionJSON), &info.Description)
 	_ = json.Unmarshal([]byte(m.TagsJSON), &info.Tags)
-	if !info.hasEnglishTitleCandidate(info.SelectedEnglishTitle) {
+	if len(info.EnglishTitleCandidates()) > 0 && !info.hasEnglishTitleCandidate(info.SelectedEnglishTitle) {
 		info.SelectedEnglishTitle = ""
 	}
 	if info.Title == nil {
@@ -719,7 +719,7 @@ func (s *Store) Upsert(info *MangaInfo) error {
 		return fmt.Errorf("cannot store mangadex info without an ID")
 	}
 	storedInfo := *info
-	if !storedInfo.hasEnglishTitleCandidate(storedInfo.SelectedEnglishTitle) {
+	if len(storedInfo.EnglishTitleCandidates()) > 0 && !storedInfo.hasEnglishTitleCandidate(storedInfo.SelectedEnglishTitle) {
 		storedInfo.SelectedEnglishTitle = ""
 	}
 	if storedInfo.SelectedEnglishTitle == "" {
@@ -727,8 +727,11 @@ func (s *Store) Upsert(info *MangaInfo) error {
 		if err != nil {
 			return err
 		}
-		if existing != nil && storedInfo.hasEnglishTitleCandidate(existing.SelectedEnglishTitle) {
-			storedInfo.SelectedEnglishTitle = existing.SelectedEnglishTitle
+		if existing != nil {
+			if storedInfo.hasEnglishTitleCandidate(existing.SelectedEnglishTitle) ||
+				len(storedInfo.EnglishTitleCandidates()) == 0 {
+				storedInfo.SelectedEnglishTitle = existing.SelectedEnglishTitle
+			}
 		}
 	}
 	m := marshalledInfo(&storedInfo)
