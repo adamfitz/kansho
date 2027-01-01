@@ -220,13 +220,14 @@ The system SHALL display an overall download progress summary instead of a dedic
 - THEN a "Download Queue" button SHALL be shown in the header
 - AND its text SHALL summarize overall progress as: number of manga titles, completed/total chapters, and overall percentage
 - AND when there are no tasks it SHALL read "Download Queue"
+- AND its height SHALL match standard application buttons
 
 #### Scenario: Download queue summary pop-up
 - GIVEN the user clicks the download queue button
 - WHEN the queue is not empty
 - THEN a modal pop-up window (not a dialog) SHALL open
 - AND it SHALL fill the size of the main Kansho window
-- AND it SHALL block interaction with the application windows beneath it, so it must be closed with the "Close" button to return to them
+- AND it SHALL block interaction with the application windows beneath it, so it must be closed with the "Close Queue" button to return to them
 - AND it SHALL group the tasks by manga title, each group showing a per-manga "Cancel Queue" button
 - AND it SHALL show the overall manga and chapter counts remaining in the queue
 - AND it SHALL list each manga title, the chapter currently being processed for it, and its status
@@ -237,8 +238,9 @@ The system SHALL display an overall download progress summary instead of a dedic
 - AND the remaining queue tasks SHALL be listed below the "Currently Downloading" section
 - AND the list SHALL be constrained to the pop-up size and SHALL show a scrollbar when the queue is too long to fit
 - AND a global "Cancel All" button SHALL be shown in the pop-up header that cancels every queued/downloading task
-- AND a "Clear All" button SHALL be shown in the pop-up header that removes every task from the queue entirely (cancelling any active downloads), leaving nothing to retry
-- AND clicking "Clear All" SHALL prompt the user with an OK/Cancel confirmation dialog before any tasks are cleared
+- AND the "Clear Retries", "Cancel All", and "Close Queue" buttons SHALL match standard application button height
+- AND a "Clear Retries" button SHALL be shown in the pop-up header that removes failed, cancelled, and CF-blocked tasks without affecting active or queued tasks
+- AND clicking "Clear Retries" SHALL prompt the user with an OK/Cancel confirmation dialog before tasks are removed
 - AND the pop-up SHALL stay live, updating as the queue changes
 - AND it SHALL close automatically when the queue becomes empty
 - AND a live status bar SHALL be pinned to the bottom of the pop-up
@@ -384,9 +386,16 @@ The system SHALL show statistics without changing the main application window si
 - GIVEN the user opens Statistics
 - WHEN the statistics view replaces the library
 - THEN the application SHALL remain at its original size
+- AND the Statistics panel and the combined right-hand column SHALL each use half the window width
+- AND Download History and Metadata Activity Logs SHALL split the right-hand column evenly
+- AND these panel sizes SHALL not be user-adjustable
 - AND "Back to Library" and "Refresh" SHALL use the standard application button height
-- AND "Check metadata", "Full check", and "Repair all Failed" SHALL remain on the left side of the page header
-- AND "Stop" and "Export List" SHALL appear on the right side of the page header
+- AND the page header SHALL show "Kansho", "Statistics", and repair information on three centered lines, in that order
+- AND the Statistics panel's header line SHALL show "Statistics" on the left and Scope with its selector on the right
+- AND "Refresh" SHALL be centered at the bottom of the Statistics panel
+- AND only labels in the Statistics panel's title column SHALL truncate with an ellipsis; repair information and right-aligned values SHALL remain untruncated
+- AND "Check metadata", "Full check", and "Repair all Failed" SHALL be stacked vertically on the left side of the page header
+- AND "Stop", "Export List", and "Back to Library" SHALL be stacked vertically on the right side of the page header, in that order
 
 ### Requirement: Download History
 The system SHALL persist chapter download history by title without storing chapter paths.

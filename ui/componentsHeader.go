@@ -53,7 +53,7 @@ func NewHeader(rightObject fyne.CanvasObject) (fyne.CanvasObject, func(int)) {
 
 	var right fyne.CanvasObject
 	if rightObject != nil {
-		right = container.NewPadded(rightObject)
+		right = container.NewCenter(container.NewPadded(rightObject))
 	}
 
 	// Layer the centered title over a right-aligned button using a stack so the
