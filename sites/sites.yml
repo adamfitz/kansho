@@ -27,34 +27,6 @@ sites:
       shortname: false
       title: true
       location: true
-  - name: cfotz
-    display_name: Childhood Friend of the Zenith
-    required_fields:
-      url: false
-      shortname: false
-      title: true
-      location: true
-  - name: pmuig
-    display_name: Pick Me Up Infinite Gacha
-    required_fields:
-      url: false
-      shortname: false
-      title: true
-      location: true
-  - name: orv
-    display_name: Omniscient Reader's Viewpoint
-    required_fields:
-      url: false
-      shortname: false
-      title: true
-      location: true
-  - name: iluim
-    display_name: Infinite Level Up in Murim
-    required_fields:
-      url: false
-      shortname: false
-      title: true
-      location: true
   - name: manhuaus
     display_name: manhuaus
     required_fields:

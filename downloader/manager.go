@@ -488,6 +488,25 @@ func (m *Manager) downloadChapter(ctx context.Context, chapterURL, cbzName strin
 
 	log.Printf("[Downloader] ✓ Created CBZ: %s (%d images)", cbzName, successCount)
 	go func() {
+		store, err := mangadex.GetStore()
+		if err != nil {
+			log.Printf("[Downloader] could not open database for download history: %v", err)
+			return
+		}
+		chapter := metadata.ExtractChapterNumber(cbzName)
+		if chapter == "" {
+			if volume := metadata.ExtractVolumeNumber(cbzName); volume != "" {
+				chapter = "Vol. " + volume
+			}
+		}
+		if chapter == "" {
+			chapter = strings.TrimSuffix(cbzName, ".cbz")
+		}
+		if err := store.RecordChapterDownload(manga.Title, chapter); err != nil {
+			log.Printf("[Downloader] could not record download history for %s: %v", cbzName, err)
+		}
+	}()
+	go func() {
 		info, err := metadata.GetMangaInfoForBookmark(*manga)
 		if err != nil || info == nil {
 			return

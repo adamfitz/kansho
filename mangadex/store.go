@@ -19,7 +19,8 @@ import (
 
 // dbFileName is the name of the SQLite database inside the configured
 // database directory. It stores bookmarks, MangaDex title information, generic
-// per-manga chapter count snapshots, and Kansho's advisory write locks.
+// per-manga chapter count snapshots, chapter download history, and Kansho's
+// advisory write locks.
 const dbFileName = preferences.DatabaseFileName
 
 // sqliteDSN is shared by every connection so all writes use an immediate
@@ -80,7 +81,8 @@ var (
 )
 
 // Store is the local SQLite database for bookmarks, MangaDex title information,
-// and generic manga chapter count snapshots. It is stored at ~/.config/kansho/kansho.db.
+// manga chapter count snapshots, and chapter download history. It is stored at
+// ~/.config/kansho/kansho.db.
 type Store struct {
 	conn     *sql.DB
 	path     string
@@ -227,8 +229,8 @@ func (s *Store) Path() string {
 	return s.path
 }
 
-// EnsureSchema creates the title, alias, and chapter statistic tables and their
-// indexes if they do not exist.
+// EnsureSchema creates the title, alias, chapter statistic, and download
+// history tables and their indexes if they do not exist.
 func (s *Store) EnsureSchema() error {
 	schema := `
 	CREATE TABLE IF NOT EXISTS manga_title (
@@ -371,7 +373,18 @@ func (s *Store) EnsureSchema() error {
 		ON metadata_verification_failures (platform, title, file_name);
 	CREATE INDEX IF NOT EXISTS idx_metadata_verification_failures_key
 		ON metadata_verification_failures (platform, manga_key);
-	PRAGMA user_version = 10;
+	CREATE TABLE IF NOT EXISTS chapter_downloads (
+		title_key      TEXT NOT NULL,
+		title          TEXT NOT NULL,
+		chapter_number TEXT NOT NULL,
+		downloaded_at  INTEGER NOT NULL,
+		PRIMARY KEY (title_key, chapter_number)
+	);
+	CREATE INDEX IF NOT EXISTS idx_chapter_downloads_at
+		ON chapter_downloads (downloaded_at DESC);
+	CREATE INDEX IF NOT EXISTS idx_chapter_downloads_title_key
+		ON chapter_downloads (title_key, downloaded_at DESC);
+	PRAGMA user_version = 11;
 	`
 	_, err := s.conn.Exec(schema)
 	if err != nil {

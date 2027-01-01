@@ -157,12 +157,55 @@ func TestDownloadQueuePopupUsesScrollContainer(t *testing.T) {
 		t.Error("'Clear Retries' should use the default styling like the main Kansho window buttons")
 	}
 
-	closeQueue := findButton(content, "Close\nQueue")
+	closeQueue := findButton(content, "Close Queue")
 	if closeQueue == nil {
-		t.Fatal("popup header should contain a 'Close Queue' button with stacked words")
+		t.Fatal("popup header should contain a 'Close Queue' button")
 	}
 	if closeQueue.Importance != widget.MediumImportance {
-		t.Error("'Close\\nQueue' button should use the default styling like the main Kansho window buttons")
+		t.Error("'Close Queue' button should use the default styling like the main Kansho window buttons")
+	}
+}
+
+func TestDownloadQueueButtonUsesStandardHeightInHeader(t *testing.T) {
+	app := test.NewApp()
+	window := test.NewWindow(nil)
+	window.Resize(fyne.NewSize(1000, 650))
+	t.Cleanup(func() {
+		window.Close()
+		app.Quit()
+	})
+
+	queue := NewDownloadQueueButton(&KanshoAppState{Window: window})
+	header, _ := NewHeader(queue.Card)
+	window.SetContent(header)
+
+	want := widget.NewButton("Check metadata", nil).MinSize().Height
+	if got := queue.button.Size().Height; got != want {
+		t.Errorf("download queue button height = %v, want standard button height %v", got, want)
+	}
+}
+
+func TestDownloadQueuePopupHeaderButtonsUseStandardHeight(t *testing.T) {
+	app := test.NewApp()
+	window := test.NewWindow(nil)
+	t.Cleanup(func() {
+		window.Close()
+		app.Quit()
+	})
+
+	queue := NewDownloadQueueButton(&KanshoAppState{Window: window})
+	window.SetContent(queue.buildPopup())
+	window.Resize(fyne.NewSize(1000, 650))
+
+	want := queue.button.MinSize().Height
+	for _, text := range []string{"Clear Retries", "Cancel All", "Close Queue"} {
+		button := findButton(window.Content(), text)
+		if button == nil {
+			t.Fatalf("popup is missing %q button", text)
+		}
+		if got := button.Size().Height; got != want {
+			t.Errorf("%q button height = %v, want %v", text, got, want)
+		}
 	}
 }
 

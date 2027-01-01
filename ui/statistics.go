@@ -54,13 +54,18 @@ type statisticsView struct {
 	content  fyne.CanvasObject
 
 	scopeSelect  *widget.Select
-	repairStatus *widget.Label
+	repairStatus *canvas.Text
+	periodSelect *widget.Select
+	titleSelect  *widget.Select
 
-	leftList *widget.List
-	logText  *widget.Label
+	leftList    *widget.List
+	historyList *widget.List
+	logText     *widget.Label
 
 	mu          sync.Mutex
 	rows        []statRow
+	historyMu   sync.Mutex
+	historyRows []mangadex.ChapterDownload
 	logLines    []string
 	logDirty    bool
 	logFlush    bool
@@ -75,7 +80,9 @@ func newStatisticsView(parent fyne.Window, store *mangadex.Store, original fyne.
 	v := &statisticsView{parent: parent, store: store, original: original}
 	v.scopeSelect = widget.NewSelect([]string{string(statsScopeAll), string(statsScopeManga), string(statsScopeWebtoon)}, nil)
 	v.scopeSelect.SetSelected(string(statsScopeAll))
-	v.repairStatus = widget.NewLabel("Repair data: checking...")
+	v.repairStatus = canvas.NewText("Repair data: checking...", TextColorLight)
+	v.repairStatus.TextSize = SubtitleTextSize
+	v.repairStatus.Alignment = fyne.TextAlignCenter
 	v.scopeSelect.OnChanged = func(string) {
 		v.mu.Lock()
 		rows := buildStatRows(v.lastSummary, v.failures, v.selectedScope())
@@ -89,10 +96,23 @@ func newStatisticsView(parent fyne.Window, store *mangadex.Store, original fyne.
 	repairButton := widget.NewButton("Repair all Failed", func() { v.runRepair() })
 	stopButton := widget.NewButton("Stop", func() { v.stopQueue() })
 	exportButton := widget.NewButton("Export List", func() { v.exportList() })
-	for _, b := range []*widget.Button{checkButton, checkAllButton, repairButton, stopButton, exportButton} {
+	backButton := widget.NewButton("Back to Library", func() {
+		parent.SetContent(original)
+		parent.RequestFocus()
+	})
+	refreshButton := widget.NewButton("Refresh", func() { go v.refresh() })
+	for _, b := range []*widget.Button{checkButton, checkAllButton, repairButton, stopButton, exportButton, backButton, refreshButton} {
 		b.Importance = widget.MediumImportance
 	}
-	rightButtons := container.NewVBox(checkButton, checkAllButton, repairButton, stopButton, exportButton)
+	buttonWidth := checkButton.MinSize().Width
+	for _, button := range []*widget.Button{checkAllButton, repairButton} {
+		buttonWidth = fyne.Max(buttonWidth, button.MinSize().Width)
+	}
+	buttonCell := func(button *widget.Button) fyne.CanvasObject {
+		return container.NewGridWrap(fyne.NewSize(buttonWidth, button.MinSize().Height), button)
+	}
+	leftButtons := container.NewVBox(buttonCell(checkButton), buttonCell(checkAllButton), buttonCell(repairButton))
+	rightButtons := container.NewVBox(buttonCell(stopButton), buttonCell(exportButton), buttonCell(backButton))
 
 	titleText := canvas.NewText("鑑賞 kansho", TextColorLight)
 	titleText.TextSize = TitleTextSize
@@ -102,21 +122,19 @@ func newStatisticsView(parent fyne.Window, store *mangadex.Store, original fyne.
 	subtitleText.TextSize = SubtitleTextSize
 	subtitleText.Alignment = fyne.TextAlignCenter
 	header := container.NewStack(
-		container.NewCenter(container.NewVBox(titleText, subtitleText)),
-		container.NewBorder(nil, nil, container.NewPadded(rightButtons), nil),
+		container.NewCenter(container.NewVBox(titleText, subtitleText, v.repairStatus)),
+		container.NewBorder(nil, nil,
+			container.NewCenter(leftButtons),
+			container.NewCenter(rightButtons),
+		),
 	)
-
-	backButton := widget.NewButton("Back to Library", func() {
-		parent.SetContent(original)
-		parent.RequestFocus()
-	})
-	refreshButton := widget.NewButton("Refresh", func() { go v.refresh() })
 
 	v.leftList = widget.NewList(
 		func() int { v.mu.Lock(); defer v.mu.Unlock(); return len(v.rows) },
 		func() fyne.CanvasObject {
 			bg := canvas.NewRectangle(CardBackgroundColor)
 			label := widget.NewLabel("template")
+			label.Truncation = fyne.TextTruncateEllipsis
 			value := widget.NewLabel("value")
 			value.Alignment = fyne.TextAlignTrailing
 			return container.NewStack(bg, container.NewBorder(nil, nil, nil, value, label))
@@ -152,17 +170,28 @@ func newStatisticsView(parent fyne.Window, store *mangadex.Store, original fyne.
 	v.logText = widget.NewLabel("")
 	v.logText.Wrapping = fyne.TextWrapWord
 
-	leftHeader := container.NewBorder(nil, nil,
-		container.NewHBox(backButton, refreshButton),
-		container.NewHBox(widget.NewLabel("Scope:"), v.scopeSelect),
-		container.NewVBox(NewBoldLabel("Statistics"), v.repairStatus),
+	statsHeader := container.NewBorder(nil, nil,
+		NewBoldLabel("Statistics"),
+		container.NewVBox(container.NewHBox(widget.NewLabel("Scope:"), v.scopeSelect)),
+		nil,
 	)
-	leftCard := NewCard(container.NewBorder(container.NewVBox(leftHeader, widget.NewSeparator()), nil, nil, nil, v.leftList))
+	leftHeader := container.NewVBox(statsHeader, widget.NewSeparator())
+	leftFooter := container.NewVBox(widget.NewSeparator(), container.NewCenter(refreshButton))
+	leftCard := NewCard(container.NewBorder(leftHeader, leftFooter, nil, nil, v.leftList))
 
 	rightHeader := container.NewBorder(nil, nil, NewBoldLabel("Metadata Activity Logs"), nil, nil)
 	rightCard := NewCard(container.NewBorder(container.NewVBox(rightHeader, widget.NewSeparator()), nil, nil, nil, container.NewVScroll(v.logText)))
 
-	contentArea := container.NewGridWithColumns(2, container.NewPadded(leftCard), container.NewPadded(rightCard))
+	rightColumn := container.NewGridWithRows(
+		2,
+		container.NewScroll(v.buildHistoryCard()),
+		container.NewScroll(rightCard),
+	)
+	contentArea := container.NewGridWithColumns(
+		2,
+		container.NewScroll(leftCard),
+		container.NewScroll(rightColumn),
+	)
 
 	statusBar := NewMainStatusBar()
 	mainLayout := container.NewBorder(
@@ -295,11 +324,13 @@ func (v *statisticsView) refresh() {
 	stats, err := v.store.CollectStatistics()
 	if err != nil {
 		v.appendLog(fmt.Sprintf("Cannot load statistics: %v", err))
+		v.reloadHistory()
 		return
 	}
 	failures, err := v.store.ListMetadataVerificationFailures(v.store.Platform())
 	if err != nil {
 		v.appendLog(fmt.Sprintf("Cannot load verification failures: %v", err))
+		v.reloadHistory()
 		return
 	}
 	scope := v.selectedScope()
@@ -314,6 +345,7 @@ func (v *statisticsView) refresh() {
 		v.updateRepairStatus()
 	})
 	v.appendLog("Statistics loaded.")
+	v.reloadHistory()
 }
 
 func (v *statisticsView) updateRepairStatus() {
@@ -339,11 +371,13 @@ func (v *statisticsView) updateRepairStatus() {
 		}
 	}
 	if len(failures) == 0 {
-		v.repairStatus.SetText("Repair data: no failed files saved (run check first)")
+		v.repairStatus.Text = "Repair data: no failed files saved (run check first)"
+		v.repairStatus.Refresh()
 		return
 	}
 	groups := mangadex.GroupMetadataFailures(failures)
-	v.repairStatus.SetText(fmt.Sprintf("Repair data ready: %d failed file(s) in %d title(s)", len(failures), len(groups)))
+	v.repairStatus.Text = fmt.Sprintf("Repair data ready: %d failed file(s) in %d title(s)", len(failures), len(groups))
+	v.repairStatus.Refresh()
 }
 
 func (v *statisticsView) updateRepairStatusLocked() {

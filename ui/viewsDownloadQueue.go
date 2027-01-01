@@ -169,7 +169,7 @@ func (b *DownloadQueueButton) buildPopup() fyne.CanvasObject {
 	b.subtitleText.TextSize = SubtitleTextSize      // Smaller font (16pt)
 	b.subtitleText.Alignment = fyne.TextAlignCenter // Centered to match title
 
-	closeButton := widget.NewButtonWithIcon("Close\nQueue", theme.CancelIcon(), func() {
+	closeButton := widget.NewButtonWithIcon("Close Queue", theme.CancelIcon(), func() {
 		b.popup.Hide()
 	})
 
