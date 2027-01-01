@@ -3,6 +3,7 @@ package sites
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"regexp"
@@ -17,6 +18,15 @@ import (
 
 // ManhuausSite implements the SitePlugin interface for manhuaus sites
 type ManhuausSite struct{}
+
+type manhuausChapterItem struct {
+	Num string `json:"num"`
+	URL string `json:"url"`
+}
+
+type manhuausChapterPayload struct {
+	Items []manhuausChapterItem `json:"items"`
+}
 
 // Ensure ManhuausSite implements SitePlugin
 var _ downloader.SitePlugin = (*ManhuausSite)(nil)
@@ -55,6 +65,10 @@ func (m *ManhuausSite) NeedsCFBypass() bool {
 	return true // Manhuaus uses Cloudflare protection
 }
 
+func (m *ManhuausSite) NeedsManualCFPrompt() bool {
+	return false
+}
+
 // chapterNumRe extracts the chapter number from a manhuaus chapter URL:
 // https://manhuaus.com/manga/<series>/chapter-<num>/ — matching the shape the
 // old JS extraction produced so NormalizeChapterFilename keeps working.
@@ -62,19 +76,14 @@ var chapterNumRe = regexp.MustCompile(`/chapter-([\d.]+)/?$`)
 
 // GetChapterExtractionMethod returns HOW to extract chapters.
 //
-// Manhuaus runs WordPress Madara, so the full chapter list is ALWAYS
-// server-rendered in the manga page HTML (<li class="wp-manga-chapter"><a
-// href=".../chapter-N/">). The browser/JS path is unnecessary and actively
-// harmful: headless Chrome regularly stalls on manhuaus's Cloudflare challenge
-// for minutes, then dies at the refresh pool's 90s deadline. Plain HTTP with
-// the captured cf bypass data returns the complete list in ~2s, so extraction
-// uses the "custom" parser over the executor's HTTP-first path (browser only
-// as a last resort).
+// manhuaus.com (legacy Madara markup): chapter links in li.wp-manga-chapter a.
+// manhuaus.club (new theme): chapter JSON embedded in script#mk-chapters-data.
+// Try both; keep HTTP-first executor path (CF bypass data applied when present).
 func (m *ManhuausSite) GetChapterExtractionMethod() *downloader.ChapterExtractionMethod {
 	return &downloader.ChapterExtractionMethod{
 		Type: "custom",
 		// Used only if the executor ever falls back to the browser.
-		WaitSelector: "li.wp-manga-chapter a",
+		WaitSelector: "#mk-chapters-data, li.wp-manga-chapter a",
 		Timeout:      60 * time.Second,
 		CustomParser: func(html string) (map[string]string, error) {
 			doc, err := goquery.NewDocumentFromReader(bytes.NewReader([]byte(html)))
@@ -84,29 +93,66 @@ func (m *ManhuausSite) GetChapterExtractionMethod() *downloader.ChapterExtractio
 
 			result := make(map[string]string)
 			parsed := 0
-			doc.Find("li.wp-manga-chapter a").Each(func(_ int, s *goquery.Selection) {
-				href, _ := s.Attr("href")
-				if href == "" {
+
+			// New club layout: embedded JSON payload.
+			doc.Find("script#mk-chapters-data").Each(func(_ int, s *goquery.Selection) {
+				raw := strings.TrimSpace(s.Text())
+				if raw == "" || parsed > 0 {
 					return
 				}
-				match := chapterNumRe.FindStringSubmatch(href)
-				if len(match) < 2 {
+				var payload manhuausChapterPayload
+				if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+					log.Printf("[Manhuaus] failed to parse #mk-chapters-data JSON: %v", err)
 					return
 				}
-
-				data := map[string]string{
-					"num":  match[1],
-					"url":  href,
-					"text": strings.TrimSpace(s.Text()),
+				for _, item := range payload.Items {
+					href := strings.TrimSpace(item.URL)
+					if href == "" {
+						continue
+					}
+					num := strings.TrimSpace(item.Num)
+					if num == "" {
+						if match := chapterNumRe.FindStringSubmatch(href); len(match) >= 2 {
+							num = match[1]
+						}
+					}
+					if num == "" {
+						continue
+					}
+					data := map[string]string{"num": num, "url": href}
+					filename := m.NormalizeChapterFilename(data)
+					result[filename] = m.NormalizeChapterURL(href, "")
+					parsed++
 				}
-
-				filename := m.NormalizeChapterFilename(data)
-				result[filename] = m.NormalizeChapterURL(href, "")
-				parsed++
+				if parsed > 0 {
+					log.Printf("[Manhuaus] Parsed %d chapters from #mk-chapters-data JSON", parsed)
+				}
 			})
 
+			// Legacy madara layout fallback.
 			if parsed == 0 {
-				return nil, fmt.Errorf("no wp-manga-chapter links found in manhuaus HTML")
+				doc.Find("li.wp-manga-chapter a").Each(func(_ int, s *goquery.Selection) {
+					href, _ := s.Attr("href")
+					href = strings.TrimSpace(href)
+					if href == "" {
+						return
+					}
+					match := chapterNumRe.FindStringSubmatch(href)
+					if len(match) < 2 {
+						return
+					}
+					data := map[string]string{"num": match[1], "url": href, "text": strings.TrimSpace(s.Text())}
+					filename := m.NormalizeChapterFilename(data)
+					result[filename] = m.NormalizeChapterURL(href, "")
+					parsed++
+				})
+				if parsed > 0 {
+					log.Printf("[Manhuaus] Parsed %d chapters from legacy wp-manga-chapter links", parsed)
+				}
+			}
+
+			if parsed == 0 {
+				return nil, fmt.Errorf("no manhuaus chapter links found (checked #mk-chapters-data and li.wp-manga-chapter a)")
 			}
 			return result, nil
 		},
