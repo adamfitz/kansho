@@ -11,9 +11,8 @@ import (
 	"kansho/downloader"
 )
 
-// StonescapeSite implements the SitePlugin interface for stonescape.sayki.fr.
-// The old stonescape.xyz domain now 302-redirects to stonescape.sayki.fr (and
-// drops the API path on redirect), so all API and image URLs use the new domain.
+// StonescapeSite implements the SitePlugin interface for stonescape.xyz / stonescape.sayki.fr.
+// Try the user-provided domain first; fall back to the alternate stonescape domain on failure.
 type StonescapeSite struct{}
 
 // Ensure StonescapeSite implements SitePlugin
@@ -22,7 +21,9 @@ var _ downloader.SitePlugin = (*StonescapeSite)(nil)
 // --- JSON response structs ---
 
 type stonescapeSeriesResponse struct {
-	SeriesID string `json:"seriesId"`
+	SeriesID              string `json:"seriesId"`
+	ChapterCount          int    `json:"chapterCount"`
+	LastChapterUploadedAt string `json:"lastChapterUploadedAt"`
 }
 
 type stonescapeChapter struct {
@@ -50,7 +51,7 @@ func (s *StonescapeSite) GetSiteName() string {
 }
 
 func (s *StonescapeSite) GetDomain() string {
-	return "stonescape.sayki.fr"
+	return "stonescape.xyz"
 }
 
 func (s *StonescapeSite) NeedsCFBypass() bool {
@@ -72,44 +73,20 @@ func (s *StonescapeSite) GetChapterExtractionMethod() *downloader.ChapterExtract
 				return nil, fmt.Errorf("[Stonescape] could not extract slug from %q: %w", mangaURL, err)
 			}
 
-			// Step 1: slug → seriesId
-			seriesURL := fmt.Sprintf("https://stonescape.sayki.fr/api/series/by-slug/%s", slug)
-			log.Printf("[Stonescape] Fetching series info: %s", seriesURL)
-
-			var seriesResp stonescapeSeriesResponse
-			if err := client.FetchJSON(ctx, seriesURL, &seriesResp); err != nil {
-				return nil, fmt.Errorf("[Stonescape] failed to fetch series info: %w", err)
-			}
-			if seriesResp.SeriesID == "" {
-				return nil, fmt.Errorf("[Stonescape] empty seriesId for slug %q", slug)
-			}
-
-			// Step 2: seriesId → chapters
-			chaptersURL := fmt.Sprintf("https://stonescape.sayki.fr/api/series/%s/chapters", seriesResp.SeriesID)
-			log.Printf("[Stonescape] Fetching chapters: %s", chaptersURL)
-
-			var chaptersResp stonescapeChaptersResponse
-			if err := client.FetchJSON(ctx, chaptersURL, &chaptersResp); err != nil {
-				return nil, fmt.Errorf("[Stonescape] failed to fetch chapters: %w", err)
-			}
-			if len(chaptersResp.Chapters) == 0 {
-				return nil, fmt.Errorf("[Stonescape] no chapters found for series %q", seriesResp.SeriesID)
+			bases := stonescapeBaseURLs(mangaURL)
+			var lastErr error
+			for i, baseURL := range bases {
+				result, err := stonescapeFetchChapters(ctx, client, baseURL, slug)
+				if err == nil {
+					return result, nil
+				}
+				lastErr = err
+				if i+1 < len(bases) {
+					log.Printf("[Stonescape] Primary domain failed for %s on %s: %v; trying fallback %s", slug, baseURL, err, bases[i+1])
+				}
 			}
 
-			// Build raw chapter data.
-			// "url" holds the chapterID — the manager passes this straight into
-			// GetImageExtractionMethod's APIFunc as the chapterURL parameter,
-			// and NormalizeChapterURL returns it unchanged.
-			result := make([]map[string]string, 0, len(chaptersResp.Chapters))
-			for _, ch := range chaptersResp.Chapters {
-				result = append(result, map[string]string{
-					"num": ch.ChapterNumber,
-					"url": ch.ChapterID,
-				})
-				log.Printf("[Stonescape] Found chapter: %s → %s", ch.ChapterNumber, ch.ChapterID)
-			}
-
-			return result, nil
+			return nil, fmt.Errorf("[Stonescape] failed to fetch chapters for %q across %v: %w", slug, bases, lastErr)
 		},
 	}
 }
@@ -121,33 +98,47 @@ func (s *StonescapeSite) GetImageExtractionMethod() *downloader.ImageExtractionM
 	return &downloader.ImageExtractionMethod{
 		Type: "api",
 		APIFunc: func(chapterID string, chapterData map[string]string, client *downloader.APIClient) ([]string, error) {
-			pagesURL := fmt.Sprintf("https://stonescape.sayki.fr/api/chapters/%s/pages", chapterID)
-			log.Printf("[Stonescape] Fetching pages: %s", pagesURL)
+			bases := stonescapePageBaseURLs(chapterData["source"])
+			var lastErr error
+			for i, baseURL := range bases {
+				pagesURL := fmt.Sprintf("%s/api/chapters/%s/pages", baseURL, chapterID)
+				log.Printf("[Stonescape] Fetching pages: %s", pagesURL)
 
-			var pagesResp stonescapePagesResponse
-			if err := client.FetchJSON(context.Background(), pagesURL, &pagesResp); err != nil {
-				return nil, fmt.Errorf("[Stonescape] failed to fetch pages: %w", err)
-			}
-			if len(pagesResp.Pages) == 0 {
-				return nil, fmt.Errorf("[Stonescape] no pages found for chapter %q", chapterID)
-			}
-
-			// Sort by pageNumber (insertion sort — typically already sorted but be safe)
-			pages := pagesResp.Pages
-			for i := 1; i < len(pages); i++ {
-				for j := i; j > 0 && pages[j].PageNumber < pages[j-1].PageNumber; j-- {
-					pages[j], pages[j-1] = pages[j-1], pages[j]
+				var pagesResp stonescapePagesResponse
+				if err := client.FetchJSON(context.Background(), pagesURL, &pagesResp); err != nil {
+					lastErr = err
+					if i+1 < len(bases) {
+						log.Printf("[Stonescape] Page fetch failed for %s on %s: %v; trying fallback %s", chapterID, baseURL, err, bases[i+1])
+					}
+					continue
 				}
+				if len(pagesResp.Pages) == 0 {
+					lastErr = fmt.Errorf("no pages found for chapter %q", chapterID)
+					if i+1 < len(bases) {
+						log.Printf("[Stonescape] No pages for %s on %s; trying fallback %s", chapterID, baseURL, bases[i+1])
+					}
+					continue
+				}
+
+				// Sort by pageNumber (insertion sort — typically already sorted but be safe)
+				pages := pagesResp.Pages
+				for i := 1; i < len(pages); i++ {
+					for j := i; j > 0 && pages[j].PageNumber < pages[j-1].PageNumber; j-- {
+						pages[j], pages[j-1] = pages[j-1], pages[j]
+					}
+				}
+
+				// Page URLs from the API are relative: /pub/manhwa/...
+				urls := make([]string, 0, len(pages))
+				for _, p := range pages {
+					urls = append(urls, baseURL+p.URL)
+				}
+
+				log.Printf("[Stonescape] Found %d pages for chapter %q", len(urls), chapterID)
+				return urls, nil
 			}
 
-			// Page URLs from the API are relative: /pub/manhwa/...
-			urls := make([]string, 0, len(pages))
-			for _, p := range pages {
-				urls = append(urls, "https://stonescape.sayki.fr"+p.URL)
-			}
-
-			log.Printf("[Stonescape] Found %d pages for chapter %q", len(urls), chapterID)
-			return urls, nil
+			return nil, fmt.Errorf("[Stonescape] failed to fetch pages for %q across %v: %w", chapterID, bases, lastErr)
 		},
 	}
 }
@@ -193,9 +184,70 @@ func (s *StonescapeSite) NormalizeChapterFilename(data map[string]string) string
 
 // --- Helpers ---
 
+func stonescapeFetchChapters(ctx context.Context, client *downloader.APIClient, baseURL, slug string) ([]map[string]string, error) {
+	seriesURL := fmt.Sprintf("%s/api/series/by-slug/%s", baseURL, slug)
+	log.Printf("[Stonescape] Fetching series info: %s", seriesURL)
+
+	var seriesResp stonescapeSeriesResponse
+	if err := client.FetchJSON(ctx, seriesURL, &seriesResp); err != nil {
+		return nil, fmt.Errorf("failed to fetch series info: %w", err)
+	}
+	if seriesResp.SeriesID == "" {
+		return nil, fmt.Errorf("empty seriesId for slug %q", slug)
+	}
+	log.Printf("[Stonescape] Series metadata: slug=%s chapterCount=%d lastChapterUploadedAt=%s (source=%s)", slug, seriesResp.ChapterCount, seriesResp.LastChapterUploadedAt, baseURL)
+
+	chaptersURL := fmt.Sprintf("%s/api/series/%s/chapters", baseURL, seriesResp.SeriesID)
+	log.Printf("[Stonescape] Fetching chapters: %s", chaptersURL)
+
+	var chaptersResp stonescapeChaptersResponse
+	if err := client.FetchJSON(ctx, chaptersURL, &chaptersResp); err != nil {
+		return nil, fmt.Errorf("failed to fetch chapters: %w", err)
+	}
+	if len(chaptersResp.Chapters) == 0 {
+		return nil, fmt.Errorf("no chapters found for series %q", seriesResp.SeriesID)
+	}
+	if seriesResp.ChapterCount > 0 && len(chaptersResp.Chapters) < seriesResp.ChapterCount {
+		log.Printf("[Stonescape] WARNING: chapter list shorter than metadata for %s: got=%d metadata.chapterCount=%d source=%s (possible stale domain/API)", slug, len(chaptersResp.Chapters), seriesResp.ChapterCount, baseURL)
+	}
+
+	result := make([]map[string]string, 0, len(chaptersResp.Chapters))
+	for _, ch := range chaptersResp.Chapters {
+		result = append(result, map[string]string{
+			"num":    ch.ChapterNumber,
+			"url":    ch.ChapterID,
+			"source": baseURL,
+		})
+		log.Printf("[Stonescape] Found chapter: %s → %s", ch.ChapterNumber, ch.ChapterID)
+	}
+
+	return result, nil
+}
+
+func stonescapeBaseURLs(rawURL string) []string {
+	primary := "https://stonescape.xyz"
+	fallback := "https://stonescape.sayki.fr"
+	switch {
+	case strings.Contains(rawURL, "stonescape.xyz"):
+		primary, fallback = "https://stonescape.xyz", "https://stonescape.sayki.fr"
+	case strings.Contains(rawURL, "stonescape.sayki.fr"):
+		primary, fallback = "https://stonescape.sayki.fr", "https://stonescape.xyz"
+	default:
+		log.Printf("[Stonescape] Unknown stonescape host in %q; trying %s then %s", rawURL, primary, fallback)
+	}
+	return []string{primary, fallback}
+}
+
+func stonescapePageBaseURLs(rawURL string) []string {
+	if rawURL == "" {
+		return []string{"https://stonescape.xyz", "https://stonescape.sayki.fr"}
+	}
+	return stonescapeBaseURLs(rawURL)
+}
+
 // stonescapeExtractSlug pulls the manga slug from a URL like:
 //
-//	https://stonescape.sayki.fr/series/mia-has-returned
+//	https://stonescape.xyz/series/mia-has-returned
 //	https://stonescape.sayki.fr/series/mia-has-returned/
 func stonescapeExtractSlug(mangaURL string) (string, error) {
 	re := regexp.MustCompile(`/series/([^/?#]+)`)
