@@ -55,12 +55,17 @@ type statisticsView struct {
 
 	scopeSelect  *widget.Select
 	repairStatus *widget.Label
+	periodSelect *widget.Select
+	titleSelect  *widget.Select
 
-	leftList *widget.List
-	logText  *widget.Label
+	leftList    *widget.List
+	historyList *widget.List
+	logText     *widget.Label
 
 	mu          sync.Mutex
 	rows        []statRow
+	historyMu   sync.Mutex
+	historyRows []mangadex.ChapterDownload
 	logLines    []string
 	logDirty    bool
 	logFlush    bool
@@ -89,10 +94,16 @@ func newStatisticsView(parent fyne.Window, store *mangadex.Store, original fyne.
 	repairButton := widget.NewButton("Repair all Failed", func() { v.runRepair() })
 	stopButton := widget.NewButton("Stop", func() { v.stopQueue() })
 	exportButton := widget.NewButton("Export List", func() { v.exportList() })
-	for _, b := range []*widget.Button{checkButton, checkAllButton, repairButton, stopButton, exportButton} {
+	backButton := widget.NewButton("Back to Library", func() {
+		parent.SetContent(original)
+		parent.RequestFocus()
+	})
+	refreshButton := widget.NewButton("Refresh", func() { go v.refresh() })
+	for _, b := range []*widget.Button{checkButton, checkAllButton, repairButton, stopButton, exportButton, backButton, refreshButton} {
 		b.Importance = widget.MediumImportance
 	}
-	rightButtons := container.NewVBox(checkButton, checkAllButton, repairButton, stopButton, exportButton)
+	leftButtons := container.NewHBox(checkButton, checkAllButton, repairButton)
+	rightButtons := container.NewHBox(stopButton, exportButton)
 
 	titleText := canvas.NewText("鑑賞 kansho", TextColorLight)
 	titleText.TextSize = TitleTextSize
@@ -103,14 +114,11 @@ func newStatisticsView(parent fyne.Window, store *mangadex.Store, original fyne.
 	subtitleText.Alignment = fyne.TextAlignCenter
 	header := container.NewStack(
 		container.NewCenter(container.NewVBox(titleText, subtitleText)),
-		container.NewBorder(nil, nil, container.NewPadded(rightButtons), nil),
+		container.NewBorder(nil, nil,
+			container.NewCenter(leftButtons),
+			container.NewCenter(rightButtons),
+		),
 	)
-
-	backButton := widget.NewButton("Back to Library", func() {
-		parent.SetContent(original)
-		parent.RequestFocus()
-	})
-	refreshButton := widget.NewButton("Refresh", func() { go v.refresh() })
 
 	v.leftList = widget.NewList(
 		func() int { v.mu.Lock(); defer v.mu.Unlock(); return len(v.rows) },
@@ -153,8 +161,8 @@ func newStatisticsView(parent fyne.Window, store *mangadex.Store, original fyne.
 	v.logText.Wrapping = fyne.TextWrapWord
 
 	leftHeader := container.NewBorder(nil, nil,
-		container.NewHBox(backButton, refreshButton),
-		container.NewHBox(widget.NewLabel("Scope:"), v.scopeSelect),
+		container.NewCenter(container.NewHBox(backButton, refreshButton)),
+		container.NewCenter(container.NewHBox(widget.NewLabel("Scope:"), v.scopeSelect)),
 		container.NewVBox(NewBoldLabel("Statistics"), v.repairStatus),
 	)
 	leftCard := NewCard(container.NewBorder(container.NewVBox(leftHeader, widget.NewSeparator()), nil, nil, nil, v.leftList))
@@ -162,14 +170,17 @@ func newStatisticsView(parent fyne.Window, store *mangadex.Store, original fyne.
 	rightHeader := container.NewBorder(nil, nil, NewBoldLabel("Metadata Activity Logs"), nil, nil)
 	rightCard := NewCard(container.NewBorder(container.NewVBox(rightHeader, widget.NewSeparator()), nil, nil, nil, container.NewVScroll(v.logText)))
 
-	contentArea := container.NewGridWithColumns(2, container.NewPadded(leftCard), container.NewPadded(rightCard))
+	rightSplit := container.NewVSplit(v.buildHistoryCard(), rightCard)
+	rightSplit.SetOffset(0.55)
+	contentArea := container.NewGridWithColumns(2, container.NewPadded(leftCard), container.NewPadded(rightSplit))
+	contentScroll := container.NewScroll(contentArea)
 
 	statusBar := NewMainStatusBar()
 	mainLayout := container.NewBorder(
 		container.NewPadded(header),
 		container.NewPadded(statusBar.Bar),
 		nil, nil,
-		contentArea,
+		contentScroll,
 	)
 
 	gradient := canvas.NewLinearGradient(GradientStartColor, GradientEndColor, GradientAngle)
@@ -295,11 +306,13 @@ func (v *statisticsView) refresh() {
 	stats, err := v.store.CollectStatistics()
 	if err != nil {
 		v.appendLog(fmt.Sprintf("Cannot load statistics: %v", err))
+		v.reloadHistory()
 		return
 	}
 	failures, err := v.store.ListMetadataVerificationFailures(v.store.Platform())
 	if err != nil {
 		v.appendLog(fmt.Sprintf("Cannot load verification failures: %v", err))
+		v.reloadHistory()
 		return
 	}
 	scope := v.selectedScope()
@@ -314,6 +327,7 @@ func (v *statisticsView) refresh() {
 		v.updateRepairStatus()
 	})
 	v.appendLog("Statistics loaded.")
+	v.reloadHistory()
 }
 
 func (v *statisticsView) updateRepairStatus() {

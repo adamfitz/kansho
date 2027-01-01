@@ -539,8 +539,8 @@ func TestEnsureSchemaMigratesExistingDatabase(t *testing.T) {
 	if err := store.conn.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		t.Fatalf("read user_version: %v", err)
 	}
-	if version != 10 {
-		t.Fatalf("user_version = %d, want 10", version)
+	if version != 11 {
+		t.Fatalf("user_version = %d, want 11", version)
 	}
 
 	stats := ChapterStats{Title: "One Piece", Total: 2, NotDownloaded: 2}
@@ -1452,21 +1452,24 @@ func TestCompareAndMergeMissingRows(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("source UpsertManualMetadata: %v", err)
 	}
+	if err := source.RecordChapterDownload("Source History", "12"); err != nil {
+		t.Fatalf("source RecordChapterDownload: %v", err)
+	}
 
 	diff, err := target.CompareWith(source.Path())
 	if err != nil {
 		t.Fatalf("CompareWith: %v", err)
 	}
-	if diff.TotalMissing != 3 {
-		t.Fatalf("TotalMissing = %d, want 2 platform rows and manual metadata (%+v)", diff.TotalMissing, diff)
+	if diff.TotalMissing != 4 {
+		t.Fatalf("TotalMissing = %d, want 2 platform rows, manual metadata, and history (%+v)", diff.TotalMissing, diff)
 	}
 
 	result, err := target.MergeMissingFrom(source.Path(), nil)
 	if err != nil {
 		t.Fatalf("MergeMissingFrom: %v", err)
 	}
-	if result.TotalInserted != 3 {
-		t.Fatalf("TotalInserted = %d, want 2 platform rows and manual metadata", result.TotalInserted)
+	if result.TotalInserted != 4 {
+		t.Fatalf("TotalInserted = %d, want 2 platform rows, manual metadata, and history", result.TotalInserted)
 	}
 	if _, err := os.Stat(result.BackupPath); err != nil {
 		t.Fatalf("target backup missing: %v", err)
@@ -1482,6 +1485,10 @@ func TestCompareAndMergeMissingRows(t *testing.T) {
 	manual, err := target.LookupManualMetadata("manual-bookmark")
 	if err != nil || manual == nil || manual.Title["en"] != "Manual title" {
 		t.Fatalf("merged manual metadata = %+v, err=%v", manual, err)
+	}
+	history, err := target.ListChapterDownloads(0, "Source History")
+	if err != nil || len(history) != 1 || history[0].ChapterNumber != "12" {
+		t.Fatalf("merged download history = %+v, err=%v", history, err)
 	}
 }
 
@@ -1583,9 +1590,13 @@ func TestConcurrentWritesQueueForSameDatabasePath(t *testing.T) {
 
 	secondDone := make(chan error, 1)
 	go func() {
-		secondDone <- second.UpsertChapterStats("second", ChapterStats{
+		if err := second.UpsertChapterStats("second", ChapterStats{
 			Title: "Second Manga", Total: 1, NotDownloaded: 1,
-		})
+		}); err != nil {
+			secondDone <- err
+			return
+		}
+		secondDone <- second.RecordChapterDownload("Second Manga", "1")
 	}()
 
 	select {
@@ -1600,6 +1611,10 @@ func TestConcurrentWritesQueueForSameDatabasePath(t *testing.T) {
 	}
 	if err := <-secondDone; err != nil {
 		t.Fatalf("second write should queue and succeed, got: %v", err)
+	}
+	history, err := second.ListChapterDownloads(0, "Second Manga")
+	if err != nil || len(history) != 1 {
+		t.Fatalf("download history after queued writes = %+v, %v; want one chapter", history, err)
 	}
 }
 

@@ -376,3 +376,29 @@ The UI SHALL read download state only through queue snapshots and SHALL mutate w
 - WHEN the test does not exercise the MangaDex metadata prompt
 - THEN the test fixture SHALL disable the background metadata prompt
 - AND the test SHALL NOT leave a prompt goroutine running after the test app closes
+
+### Requirement: Statistics View
+The system SHALL show statistics without changing the main application window size.
+
+#### Scenario: Preserve statistics window geometry
+- GIVEN the user opens Statistics
+- WHEN the statistics view replaces the library
+- THEN the application SHALL remain at its original size
+- AND "Back to Library" and "Refresh" SHALL use the standard application button height
+- AND "Check metadata", "Full check", and "Repair all Failed" SHALL remain on the left side of the page header
+- AND "Stop" and "Export List" SHALL appear on the right side of the page header
+
+### Requirement: Download History
+The system SHALL persist chapter download history by title without storing chapter paths.
+
+#### Scenario: Filter download history
+- GIVEN the statistics view contains downloaded chapters
+- WHEN the user selects a time range or title
+- THEN the history SHALL filter by the last 1 day, 7 days, 30 days, or all time
+- AND the title filter SHALL show chapters for the selected title
+- AND each result SHALL show its title, chapter number, and download time
+
+#### Scenario: Export download history
+- GIVEN a history filter is selected
+- WHEN the user exports download history
+- THEN Kansho SHALL save the matching title, chapter number, and download time as CSV

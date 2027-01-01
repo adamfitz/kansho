@@ -1,6 +1,6 @@
 # Database Access Inventory
 
-Inventory covers the local SQLite database (`mangadex.Store`), its callers, and tests. MangaDex HTTP API calls and preferences JSON are excluded.
+Inventory covers the local SQLite database (`mangadex.Store`), its callers, and tests. MangaDex HTTP API calls and preferences JSON are excluded. Download history stores title, chapter number, timestamp, and a normalized title key; it does not store chapter paths.
 
 The lock column refers to Kansho's advisory database lock (`kansho_locks`), acquired and released by `withWriteTx`. `withWrite` uses only an in-process mutex. Backup counts as a write because it creates a database file.
 
@@ -11,6 +11,8 @@ The lock column refers to Kansho's advisory database lock (`kansho_locks`), acqu
 | [store.go](./mangadex/store.go) | `LookupByTitle`, `LookupByID`, `LookupManualMetadata`, `LookupChapterStats`, `Count`, `IntegrityCheck`, `GetMetadataPromptAllowed`, `GetCoverCache`, `ListCoverCache`, `scanRow` | Yes | No | No |
 | [store.go](./mangadex/store.go) | `SetTitleAlias`, `UpsertManualMetadata`, `DeleteManualMetadata`, `Upsert`, `UpsertChapterStats`, `SetMetadataPromptAllowed`, `SetCoverCache` | No | Yes | Yes—via `withWriteTx` |
 | [store.go](./mangadex/store.go) | `AdvanceChapterCheck`, `AdvanceVolumeCheck` | No | Yes | No—process mutex only |
+| [download_history.go](../mangadex/download_history.go) | `RecordChapterDownload` | No | Yes—atomic insert/update | No—process mutex and SQLite busy timeout |
+| [download_history.go](../mangadex/download_history.go) | `ListDownloadTitles`, `ListChapterDownloads` | Yes | No | No |
 | [store.go](./mangadex/store.go) | `Backup` | No | Yes—writes backup DB file | No |
 | [store.go](./mangadex/store.go) | `Compact`, `Restore` | No | Yes—modifies/replaces DB | No |
 | [store.go](./mangadex/store.go) | `ValidateSchema` | Yes | No | No |
@@ -33,6 +35,7 @@ The lock column refers to Kansho's advisory database lock (`kansho_locks`), acqu
 | [mangaInfo.go](./ui/mangaInfo.go) | `ShowMangaTitleLookup`, `buildMangaInfoContent` | No—reads and may write | Yes | Yes—conditional, through store methods |
 | [titlesImport.go](./ui/titlesImport.go) | `startTitleImport`, `addImportedTitles`, `storeImportedMangaDex` | No—imports and may look up | Yes | Yes—writes use lock-protected store methods |
 | [statistics.go](./ui/statistics.go) | `refresh`, `updateRepairStatus`, `bookmarksForScope` | Yes | No | No |
+| [statistics_history.go](../ui/statistics_history.go) | `reloadHistory`, `loadHistory`, `exportHistory` | Yes—queries history and exports CSV | No | No |
 | [bookmarkTypes.go](./ui/bookmarkTypes.go) | `ShowBookmarkTypeView`, `showBookmarkTypeView` | Yes | No | No |
 | [bookmarkTypes.go](./ui/bookmarkTypes.go) | `editor.apply` | No | Yes | Yes—via `ApplyBookmarkTypeUpdates` |
 | [mangaLookup.go](./ui/mangaLookup.go) | `openManualEntry` | No | Yes | Yes—via `UpsertManualMetadata` |
@@ -59,7 +62,7 @@ The lock column refers to Kansho's advisory database lock (`kansho_locks`), acqu
 | [comicinfo.go](./metadata/comicinfo.go) | `getCoverBytes`, `GetCoverBytes` | No—reads and may cache | Yes—conditional | Yes—conditional cache write |
 | [comicinfo.go](./metadata/comicinfo.go) | `RepairCBZ`, `VerifyForDirectory`, `ApplyToCBZ` | No—may read/cache cover | Yes—conditional cache write | Yes—conditional |
 | [comicinfo.go](./metadata/comicinfo.go) | `GetMangaInfoForBookmark`, `mangaInfoForBookmark` | No—reads and may save fetched info | Yes—conditional | Yes—conditional |
-| [manager.go](./downloader/manager.go) | `downloadChapter` | No—reads and may write metadata/cache/cursors | Yes | Conditional—cache/failure writes lock; cursor writes do not |
+| [manager.go](../downloader/manager.go) | `downloadChapter` | No—reads and may write metadata/cache/cursors/history | Yes | Conditional—cache/failure writes lock; cursor/history writes use process mutex |
 | [store_test.go](./mangadex/store_test.go) | `tempStore` and DB-backed `Test*` cases for store, bookmarks, migrations, backup/restore, locks, and concurrent writes | No—suite includes reads and writes | Yes | Yes—tests exercise lock-taking paths |
 | [comicinfo_test.go](./metadata/comicinfo_test.go) | `TestManualMetadataOverridesMangaDexBookmarkMetadata` | No | Yes | Yes—uses lock-protected store writes |
 | [preferencesDialog_test.go](./ui/preferencesDialog_test.go) | `TestBackupDatabaseWithoutOverwrite` | No | Yes—writes backup DB | No |

@@ -356,6 +356,35 @@ func comparisonSpecs(conn *sql.Conn, platform string) ([]tableSpec, error) {
 				return fmt.Sprintf("%s | cover=%s", id, url), nil
 			},
 		},
+		{
+			name:        "chapter_downloads",
+			sourceCount: `SELECT COUNT(*) FROM source.chapter_downloads`,
+			targetCount: `SELECT COUNT(*) FROM main.chapter_downloads`,
+			missingQuery: `SELECT s.title, s.chapter_number, s.downloaded_at
+				FROM source.chapter_downloads s
+				WHERE NOT EXISTS (
+					SELECT 1 FROM main.chapter_downloads m
+					WHERE m.title_key = s.title_key AND m.chapter_number = s.chapter_number
+				)
+				ORDER BY s.downloaded_at DESC`,
+			insertQuery: `INSERT INTO main.chapter_downloads
+					(title_key, title, chapter_number, downloaded_at)
+				SELECT s.title_key, s.title, s.chapter_number, s.downloaded_at
+				FROM source.chapter_downloads s
+				WHERE NOT EXISTS (
+					SELECT 1 FROM main.chapter_downloads m
+					WHERE m.title_key = s.title_key AND m.chapter_number = s.chapter_number
+				)`,
+			describeRow: func(rows *sql.Rows) (string, error) {
+				var title, chapter string
+				var downloadedAt int64
+				if err := rows.Scan(&title, &chapter, &downloadedAt); err != nil {
+					return "", err
+				}
+				return fmt.Sprintf("%s | chapter=%s | %s", title, chapter,
+					time.Unix(downloadedAt, 0).UTC().Format(time.RFC3339)), nil
+			},
+		},
 	}...)
 
 	specs := make([]tableSpec, 0, len(all))
